@@ -8,11 +8,18 @@ const QUERY = `
 area["name"="Quaraí"]["admin_level"="8"]->.q;
 (
   way["highway"]["name"](area.q);
+  nwr["place"~"suburb|neighbourhood|quarter"](area.q);
   nwr["amenity"~"townhall|school|clinic|hospital|community_centre|public_building|library|social_facility"](area.q);
   nwr["office"="government"](area.q);
 );
 out center;
 `;
+
+function dist2(lat1, lng1, lat2, lng2) {
+  const dLat = lat1 - lat2;
+  const dLng = lng1 - lng2;
+  return dLat * dLat + dLng * dLng;
+}
 
 async function main() {
   console.log('Consultando OpenStreetMap Overpass API para Quaraí/RS...');
@@ -29,6 +36,7 @@ async function main() {
   const data = await res.json();
 
   const streetsMap = new Map();
+  const neighborhoods = [];
   const buildings = [];
   const seenBuildings = new Set();
 
@@ -38,11 +46,14 @@ async function main() {
     const lng = el.lon ?? el.center?.lon;
     if (!lat || !lng) continue;
 
-    if (tags.highway && tags.name) {
+    if (tags.place && /suburb|neighbourhood|quarter/.test(tags.place) && tags.name) {
+      neighborhoods.push({ name: tags.name.trim(), lat, lng });
+    } else if (tags.highway && tags.name) {
       const key = tags.name.trim().toLowerCase();
       if (!streetsMap.has(key)) {
         streetsMap.set(key, {
           name: tags.name.trim(),
+          suburb: tags['addr:suburb'] || '',
           lat,
           lng
         });
@@ -63,6 +74,21 @@ async function main() {
     }
   }
 
+  const findNeighborhood = (lat, lng, explicit) => {
+    if (explicit) return explicit;
+    if (!neighborhoods.length) return 'Centro';
+    let best = neighborhoods[0];
+    let bestD = dist2(lat, lng, best.lat, best.lng);
+    for (let i = 1; i < neighborhoods.length; i++) {
+      const d = dist2(lat, lng, neighborhoods[i].lat, neighborhoods[i].lng);
+      if (d < bestD) {
+        best = neighborhoods[i];
+        bestD = d;
+      }
+    }
+    return best.name;
+  };
+
   const assets = [];
   let pIdx = 1;
   for (const s of streetsMap.values()) {
@@ -72,7 +98,7 @@ async function main() {
       code: `R-${String(pIdx).padStart(3, '0')}`,
       name: s.name,
       address: s.name,
-      neighborhood: 'Quaraí',
+      neighborhood: findNeighborhood(s.lat, s.lng, s.suburb),
       lat: s.lat,
       lng: s.lng,
       status: 'ativo',
