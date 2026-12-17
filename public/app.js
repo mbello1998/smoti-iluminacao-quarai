@@ -577,7 +577,7 @@ function attachAutocomplete(inputId, listId, getOptions) {
   const renderMatches = () => {
     const q = input.value.trim().toLowerCase();
     const unique = Array.from(new Set(getOptions().filter(Boolean))).sort();
-    const matches = (q ? unique.filter((s) => s.toLowerCase().includes(q)) : unique).slice(0, 12);
+    const matches = (q ? unique.filter((s) => s.toLowerCase().includes(q)) : unique).slice(0, 100);
     if (!matches.length) {
       list.classList.add('hidden');
       return;
