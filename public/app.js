@@ -605,7 +605,21 @@ function attachAutocomplete(inputId, listId, getOptions) {
   input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 150));
 }
 
-const QUARAI_BAIRROS = ['Centro', 'Promorar', 'São José', 'Vila Militar', 'Salso', 'Passo da Guarda', 'Vila Rica', 'Quaraí'];
+const QUARAI_BAIRROS = [
+  'Bairro Beira Rio', 'Bairro Centro', 'Bairro José de Abreu', 'Bairro Povo Novo', 'Bairro Saladeiro',
+  'Comerciários', 'Jorge Japur', 'Loteamento Chácara Branca', 'Loteamento Colina Santa Tereza',
+  'Loteamento José Carlos Soriano', 'Loteamento Nova Aurora', 'Loteamento Novo Horizonte',
+  'Loteamento Nunes', 'Loteamento Orlando Osório', 'Loteamento Peralts', 'Loteamento Plano Alto',
+  'Loteamento Plano Alto II', 'Loteamento Salamanca', 'Loteamento Santa Carmem',
+  'Loteamento Santa Helenara', 'Loteamento São Cipriano', 'Loteamento São Fernando',
+  'Parque Residencial Jardim do Trevo', 'Quarta Brigada', 'Vasco Alves', 'Vila Barbosa',
+  'Vila Celina Martins', 'Vila Centenário', 'Vila do Hospital', 'Vila do Joquey',
+  'Vila dos Sargentos', 'Vila Doutor Cadocha', 'Vila Floresta', 'Vila Gaudêncio Conceição',
+  'Vila Jesus Carreiro', 'Vila Jorge Japur', 'Vila Kennedy', 'Vila Lauro Macedo',
+  'Vila Morelle', 'Vila Olimpo I e II', 'Vila Popular', 'Vila Profilurb',
+  'Vila Promorar I', 'Vila Promorar II', 'Vila São Francisco', 'Vila Soares Andréa',
+  'Vila Tosman', 'Vila Valia'
+];
 
 attachAutocomplete('#ticket-neighborhood', '#ticket-neighborhood-list', () => [
   ...QUARAI_BAIRROS,
