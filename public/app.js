@@ -280,9 +280,25 @@ function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1]) {
 
 function openTicketModal() {
   const assetSel = $('#ticket-asset');
-  assetSel.innerHTML = state.assets.length
-    ? state.assets.map((a) => `<option value="${a.id || ''}" data-cid="${a.client_id || ''}">${a.code} — ${a.name}</option>`).join('')
-    : '<option value="">Cadastre um ponto no mapa primeiro</option>';
+  if (!state.assets.length) {
+    assetSel.innerHTML = '<option value="">Cadastre um ponto no mapa primeiro</option>';
+  } else {
+    const groups = [
+      { type: 'predio_prefeitura', label: 'Prédios da Prefeitura' },
+      { type: 'poste', label: 'Postes / Ruas' },
+      { type: 'casa_populacao', label: 'Casas da População' }
+    ];
+    assetSel.innerHTML = groups
+      .map((g) => {
+        const items = state.assets.filter((a) => a.type === g.type);
+        if (!items.length) return '';
+        const opts = items
+          .map((a) => `<option value="${a.id || ''}" data-cid="${a.client_id || ''}">${esc(a.code)} — ${esc(a.name)}</option>`)
+          .join('');
+        return `<optgroup label="${g.label} (${items.length})">${opts}</optgroup>`;
+      })
+      .join('');
+  }
 
   const techSel = $('#ticket-tech');
   techSel.innerHTML =
