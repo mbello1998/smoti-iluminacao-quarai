@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smoti-quarai-v1';
+const CACHE_NAME = 'smoti-quarai-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -40,15 +40,14 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((res) => {
+    fetch(request)
+      .then((res) => {
         if (res && res.status === 200 && request.url.startsWith('http')) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
         }
         return res;
-      }).catch(() => caches.match('/index.html'));
-    })
+      })
+      .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
   );
 });
