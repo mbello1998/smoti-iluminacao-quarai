@@ -468,12 +468,17 @@ $('#form-ticket').addEventListener('submit', async (e) => {
   e.preventDefault();
   const assetOpt = $('#ticket-asset').selectedOptions[0];
   const techOpt = $('#ticket-tech').selectedOptions[0];
+  const neighborhood = $('#ticket-neighborhood').value.trim();
+  const street = $('#ticket-street').value.trim();
+  const addrDetail = $('#ticket-address').value.trim();
+  const fullAddress = [street, addrDetail, neighborhood ? `Bairro ${neighborhood}` : ''].filter(Boolean).join(' — ');
+
   const payload = {
     client_id: OfflineSync.uuid(),
     asset_id: assetOpt && assetOpt.value ? Number(assetOpt.value) : null,
     asset_client_id: assetOpt ? assetOpt.dataset.cid : null,
     title: $('#ticket-title').value.trim(),
-    address: $('#ticket-address').value.trim(),
+    address: fullAddress,
     description: $('#ticket-desc').value.trim(),
     priority: $('#ticket-priority').value,
     assigned_to: techOpt && techOpt.value ? Number(techOpt.value) : null,
@@ -548,14 +553,14 @@ window.addEventListener('online', () => {
 });
 window.addEventListener('offline', updateNetworkUI);
 
-function setupAddressAutocomplete(inputId, listId) {
+function attachAutocomplete(inputId, listId, getOptions) {
   const input = $(inputId);
   const list = $(listId);
   if (!input || !list) return;
 
   const renderMatches = () => {
     const q = input.value.trim().toLowerCase();
-    const unique = Array.from(new Set(state.assets.map((a) => a.address || a.name).filter(Boolean))).sort();
+    const unique = Array.from(new Set(getOptions().filter(Boolean))).sort();
     const matches = (q ? unique.filter((s) => s.toLowerCase().includes(q)) : unique).slice(0, 12);
     if (!matches.length) {
       list.classList.add('hidden');
@@ -577,7 +582,27 @@ function setupAddressAutocomplete(inputId, listId) {
   input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 150));
 }
 
-setupAddressAutocomplete('#ticket-address', '#ticket-address-list');
+const QUARAI_BAIRROS = ['Centro', 'Promorar', 'São José', 'Vila Militar', 'Salso', 'Passo da Guarda', 'Vila Rica', 'Quaraí'];
+
+attachAutocomplete('#ticket-neighborhood', '#ticket-neighborhood-list', () => [
+  ...QUARAI_BAIRROS,
+  ...state.assets.map((a) => a.neighborhood)
+]);
+
+attachAutocomplete('#ticket-street', '#ticket-street-list', () => {
+  const b = $('#ticket-neighborhood').value.trim().toLowerCase();
+  return state.assets
+    .filter((a) => !b || (a.neighborhood || '').toLowerCase().includes(b) || (a.neighborhood || '').toLowerCase() === 'quaraí')
+    .map((a) => a.name || a.address);
+});
+
+attachAutocomplete('#ticket-address', '#ticket-address-list', () => {
+  const b = $('#ticket-neighborhood').value.trim().toLowerCase();
+  const s = $('#ticket-street').value.trim().toLowerCase();
+  return state.assets
+    .filter((a) => (!b || (a.neighborhood || '').toLowerCase().includes(b) || (a.neighborhood || '').toLowerCase() === 'quaraí') && (!s || (a.name || a.address || '').toLowerCase().includes(s)))
+    .map((a) => a.address || a.name);
+});
 
 if (state.token && state.user) {
   enterApp();

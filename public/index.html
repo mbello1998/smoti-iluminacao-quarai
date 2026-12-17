@@ -207,9 +207,21 @@
           <span>Título do Problema</span>
           <input type="text" id="ticket-title" placeholder="Ex: Lâmpada queimada / Curto no quadro" required />
         </label>
+        <div class="row-2">
+          <label class="autocomplete-wrap">
+            <span>Bairro</span>
+            <input type="text" id="ticket-neighborhood" placeholder="Ex: Centro, Promorar..." autocomplete="off" />
+            <div id="ticket-neighborhood-list" class="autocomplete-list hidden"></div>
+          </label>
+          <label class="autocomplete-wrap">
+            <span>Rua / Avenida</span>
+            <input type="text" id="ticket-street" placeholder="Digite a rua..." autocomplete="off" />
+            <div id="ticket-street-list" class="autocomplete-list hidden"></div>
+          </label>
+        </div>
         <label class="autocomplete-wrap">
-          <span>Endereço Escrito / Referência</span>
-          <input type="text" id="ticket-address" placeholder="Digite o nome da rua ou prédio..." autocomplete="off" required />
+          <span>Endereço Escrito / Nº / Referência</span>
+          <input type="text" id="ticket-address" placeholder="Ex: Nº 450, em frente ao mercado..." autocomplete="off" required />
           <div id="ticket-address-list" class="autocomplete-list hidden"></div>
         </label>
         <div class="row-2">
