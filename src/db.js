@@ -98,6 +98,21 @@ async function initDb() {
         [hash]
       );
     }
+
+    const assetCount = await pool.query('SELECT COUNT(*)::int AS count FROM assets');
+    if (assetCount.rows[0].count === 0) {
+      const seedPath = path.join(__dirname, 'seed-assets.json');
+      if (fs.existsSync(seedPath)) {
+        const seedAssets = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+        for (const a of seedAssets) {
+          await pool.query(
+            `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (client_id) DO NOTHING`,
+            [a.client_id, a.type, a.code, a.name, a.address || '', a.neighborhood || 'Quaraí', a.lat, a.lng, a.status || 'ativo', a.notes || '']
+          );
+        }
+      }
+    }
   } else {
     const db = loadLocalDb();
     if (db.users.length === 0) {
@@ -110,6 +125,23 @@ async function initDb() {
       ];
       db.seq.users = 5;
       saveLocalDb(db);
+    }
+    if (db.assets.length === 0) {
+      const seedPath = path.join(__dirname, 'seed-assets.json');
+      if (fs.existsSync(seedPath)) {
+        const seedAssets = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+        const now = new Date().toISOString();
+        for (const a of seedAssets) {
+          db.assets.push({
+            id: db.seq.assets++,
+            ...a,
+            created_by: 1,
+            created_at: now,
+            updated_at: now
+          });
+        }
+        saveLocalDb(db);
+      }
     }
   }
 }
