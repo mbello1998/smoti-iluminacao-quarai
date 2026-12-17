@@ -256,12 +256,20 @@ function renderAssets() {
     .join('');
 }
 
+function renderStreetsDatalist() {
+  const dl = $('#streets-datalist');
+  if (!dl) return;
+  const unique = Array.from(new Set(state.assets.map((a) => a.address || a.name).filter(Boolean))).sort();
+  dl.innerHTML = unique.map((s) => `<option value="${esc(s)}"></option>`).join('');
+}
+
 function renderAll() {
   updateNetworkUI();
   renderKPIs();
   renderMap();
   renderTickets();
   renderAssets();
+  renderStreetsDatalist();
 }
 
 function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1]) {

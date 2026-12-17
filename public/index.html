@@ -164,7 +164,7 @@
         <div class="row-2">
           <label>
             <span>Endereço</span>
-            <input type="text" id="asset-address" placeholder="Rua / Av." />
+            <input type="text" id="asset-address" list="streets-datalist" placeholder="Rua / Av." autocomplete="off" />
           </label>
           <label>
             <span>Bairro</span>
@@ -209,7 +209,7 @@
         </label>
         <label>
           <span>Endereço Escrito / Referência</span>
-          <input type="text" id="ticket-address" placeholder="Ex: Rua Uruguai, 450 — Bairro Centro (em frente ao mercado)" required />
+          <input type="text" id="ticket-address" list="streets-datalist" placeholder="Ex: Rua Uruguai, 450 — Bairro Centro (em frente ao mercado)" autocomplete="off" required />
         </label>
         <div class="row-2">
           <label>
@@ -278,6 +278,8 @@
       </form>
     </div>
   </div>
+
+  <datalist id="streets-datalist"></datalist>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/offline-sync.js"></script>
