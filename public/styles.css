@@ -63,8 +63,10 @@ body {
 
 /* FORMS & BUTTONS */
 .form-stack { display: flex; flex-direction: column; gap: 12px; }
-label { display: flex; flex-direction: column; gap: 5px; font-size: 0.84rem; color: var(--muted); }
+label { display: flex; flex-direction: column; gap: 5px; font-size: 0.84rem; color: var(--muted); min-width: 0; }
 input, select, textarea {
+  width: 100%;
+  min-width: 0;
   background: var(--bg);
   border: 1px solid var(--border);
   color: var(--text);

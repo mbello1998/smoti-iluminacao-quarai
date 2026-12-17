@@ -569,15 +569,22 @@ window.addEventListener('online', () => {
 });
 window.addEventListener('offline', updateNetworkUI);
 
+function norm(str) {
+  return String(str ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 function attachAutocomplete(inputId, listId, getOptions) {
   const input = $(inputId);
   const list = $(listId);
   if (!input || !list) return;
 
   const renderMatches = () => {
-    const q = input.value.trim().toLowerCase();
+    const q = norm(input.value.trim());
     const unique = Array.from(new Set(getOptions().filter(Boolean))).sort();
-    const matches = (q ? unique.filter((s) => s.toLowerCase().includes(q)) : unique).slice(0, 100);
+    const matches = (q ? unique.filter((s) => norm(s).includes(q)) : unique).slice(0, 100);
     if (!matches.length) {
       list.classList.add('hidden');
       return;
