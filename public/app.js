@@ -669,6 +669,22 @@ $('#ticket-neighborhood').addEventListener('change', () => {
     .join('') || '<option value="">Nenhum ponto neste bairro</option>';
 });
 
+$('#ticket-street').addEventListener('change', () => {
+  const s = norm($('#ticket-street').value.trim());
+  if (!s) return;
+  const match = state.assets.find((a) => norm(a.name) === s || norm(a.address) === s)
+    || state.assets.find((a) => norm(a.name).includes(s) || norm(a.address).includes(s));
+  if (!match) return;
+
+  if (match.neighborhood && !$('#ticket-neighborhood').value.trim()) {
+    $('#ticket-neighborhood').value = match.neighborhood;
+  }
+  const assetSel = $('#ticket-asset');
+  if (match.id && Array.from(assetSel.options).some((o) => Number(o.value) === match.id)) {
+    assetSel.value = String(match.id);
+  }
+});
+
 if (state.token && state.user) {
   enterApp();
 }
