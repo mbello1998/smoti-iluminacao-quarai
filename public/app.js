@@ -548,6 +548,37 @@ window.addEventListener('online', () => {
 });
 window.addEventListener('offline', updateNetworkUI);
 
+function setupAddressAutocomplete(inputId, listId) {
+  const input = $(inputId);
+  const list = $(listId);
+  if (!input || !list) return;
+
+  const renderMatches = () => {
+    const q = input.value.trim().toLowerCase();
+    const unique = Array.from(new Set(state.assets.map((a) => a.address || a.name).filter(Boolean))).sort();
+    const matches = (q ? unique.filter((s) => s.toLowerCase().includes(q)) : unique).slice(0, 12);
+    if (!matches.length) {
+      list.classList.add('hidden');
+      return;
+    }
+    list.innerHTML = matches.map((m) => `<div class="autocomplete-item">${esc(m)}</div>`).join('');
+    list.classList.remove('hidden');
+    list.querySelectorAll('.autocomplete-item').forEach((item) => {
+      item.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        input.value = item.textContent;
+        list.classList.add('hidden');
+      });
+    });
+  };
+
+  input.addEventListener('input', renderMatches);
+  input.addEventListener('focus', renderMatches);
+  input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 150));
+}
+
+setupAddressAutocomplete('#ticket-address', '#ticket-address-list');
+
 if (state.token && state.user) {
   enterApp();
 }
