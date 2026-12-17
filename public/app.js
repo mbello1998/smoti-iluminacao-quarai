@@ -293,7 +293,10 @@ function openTicketModal() {
         const items = state.assets.filter((a) => a.type === g.type);
         if (!items.length) return '';
         const opts = items
-          .map((a) => `<option value="${a.id || ''}" data-cid="${a.client_id || ''}">${esc(a.code)} — ${esc(a.name)}</option>`)
+          .map((a) => {
+            const est = a.estimated_poles ? ` (~${a.estimated_poles} postes)` : '';
+            return `<option value="${a.id || ''}" data-cid="${a.client_id || ''}">${esc(a.code)} — ${esc(a.name)}${est}</option>`;
+          })
           .join('');
         return `<optgroup label="${g.label} (${items.length})">${opts}</optgroup>`;
       })
@@ -596,6 +599,7 @@ function attachAutocomplete(inputId, listId, getOptions) {
         e.preventDefault();
         input.value = item.textContent;
         list.classList.add('hidden');
+        input.dispatchEvent(new Event('change', { bubbles: true }));
       });
     });
   };
@@ -634,11 +638,35 @@ attachAutocomplete('#ticket-street', '#ticket-street-list', () => {
 });
 
 attachAutocomplete('#ticket-address', '#ticket-address-list', () => {
-  const b = $('#ticket-neighborhood').value.trim().toLowerCase();
-  const s = $('#ticket-street').value.trim().toLowerCase();
+  const b = norm($('#ticket-neighborhood').value.trim());
+  const s = norm($('#ticket-street').value.trim());
   return state.assets
-    .filter((a) => (!b || (a.neighborhood || '').toLowerCase().includes(b) || (a.neighborhood || '').toLowerCase() === 'quaraí') && (!s || (a.name || a.address || '').toLowerCase().includes(s)))
+    .filter((a) => (!b || norm(a.neighborhood || '').includes(b)) && (!s || norm(a.name || a.address || '').includes(s)))
     .map((a) => a.address || a.name);
+});
+
+$('#ticket-neighborhood').addEventListener('change', () => {
+  const b = norm($('#ticket-neighborhood').value.trim());
+  $('#ticket-street').value = '';
+  $('#ticket-address').value = '';
+
+  const assetSel = $('#ticket-asset');
+  const filtered = b ? state.assets.filter((a) => norm(a.neighborhood || '').includes(b)) : state.assets;
+  const groups = [
+    { type: 'predio_prefeitura', label: 'Prédios da Prefeitura' },
+    { type: 'poste', label: 'Postes / Ruas' },
+    { type: 'casa_populacao', label: 'Casas da População' }
+  ];
+  assetSel.innerHTML = groups
+    .map((g) => {
+      const items = filtered.filter((a) => a.type === g.type);
+      if (!items.length) return '';
+      const opts = items
+        .map((a) => `<option value="${a.id || ''}" data-cid="${a.client_id || ''}">${esc(a.code)} — ${esc(a.name)}</option>`)
+        .join('');
+      return `<optgroup label="${g.label} (${items.length})">${opts}</optgroup>`;
+    })
+    .join('') || '<option value="">Nenhum ponto neste bairro</option>';
 });
 
 if (state.token && state.user) {
