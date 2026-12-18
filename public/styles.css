@@ -155,6 +155,7 @@ input:focus, select:focus, textarea:focus {
   max-width: 1280px;
   margin: 0 auto;
   border-bottom: 1px solid var(--border);
+  overflow-x: auto;
 }
 .tab {
   background: transparent;
@@ -165,6 +166,8 @@ input:focus, select:focus, textarea:focus {
   font-size: 0.92rem;
   border-radius: 8px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .tab.active { background: var(--surface-2); color: var(--primary); }
 
@@ -216,6 +219,66 @@ input:focus, select:focus, textarea:focus {
 .pill.active { background: var(--primary); color: #0b1120; border-color: var(--primary); font-weight: 600; }
 
 .search-input { flex: 1; min-width: 220px; }
+.panel-title { margin: 0; font-size: 1rem; }
+.ticket-number {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: rgba(245, 158, 11, 0.12);
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+/* RELATORIO / CORRELACAO TABLE */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  min-width: 920px;
+}
+.report-table th, .report-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.report-table th {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  position: sticky;
+  top: 0;
+}
+.report-table tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
+.report-thumb {
+  width: 54px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+}
+.report-badge-sec { color: var(--blue); }
+.report-badge-pop { color: var(--green); }
+
+/* EQUIPE / MATERIAIS status */
+.status-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.status-active { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+.status-inactive { background: rgba(148, 163, 184, 0.16); color: var(--muted); }
 
 /* CARDS */
 .cards-grid {

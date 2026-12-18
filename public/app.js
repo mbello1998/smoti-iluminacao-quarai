@@ -6,11 +6,15 @@ const state = {
   assets: [],
   tickets: [],
   techs: [],
+  techsAdmin: [],
+  materials: [],
   filter: 'todos',
   search: '',
+  reportSearch: '',
   map: null,
   markersLayer: null,
-  compressedPhoto: ''
+  compressedPhoto: '',
+  compressedPhotoBefore: ''
 };
 
 if ('serviceWorker' in navigator) {
@@ -19,6 +23,26 @@ if ('serviceWorker' in navigator) {
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+// Trava simples contra duplo clique/duplo toque em formulários e botões de ação única:
+// evita disparar duas requisições (e, no caso de chamados, dois registros) a partir do
+// mesmo clique duplicado. Cada formId só pode estar "em andamento" uma vez por vez.
+const formSubmitting = new Set();
+function guardSubmit(formId, submitBtnSelector, fn) {
+  return async (e) => {
+    e.preventDefault();
+    if (formSubmitting.has(formId)) return;
+    formSubmitting.add(formId);
+    const btn = submitBtnSelector ? e.target.querySelector(submitBtnSelector) : null;
+    if (btn) btn.disabled = true;
+    try {
+      await fn(e);
+    } finally {
+      formSubmitting.delete(formId);
+      if (btn) btn.disabled = false;
+    }
+  };
+}
 
 function esc(str) {
   return String(str ?? '')
@@ -49,6 +73,14 @@ function statusLabel(status) {
   if (status === 'aberto') return 'Aberto';
   if (status === 'em_andamento') return 'Em Andamento';
   return 'Concluído';
+}
+
+// Número do chamado para correlacionar com materiais/fotos/relatórios: é o id
+// sequencial do banco. Chamados criados offline ainda não têm esse id até
+// sincronizar — nesse meio-tempo mostramos um aviso em vez de inventar um número.
+function ticketNumberLabel(t) {
+  if (t.id) return `#${t.id}`;
+  return 'offline — aguardando sincronização';
 }
 
 function updateNetworkUI() {
@@ -86,19 +118,31 @@ async function loadData() {
   state.assets = cached.assets;
   state.tickets = cached.tickets;
   state.techs = cached.techs;
+  state.materials = OfflineSync.getMaterials();
 
   if (navigator.onLine && state.token) {
     try {
       await OfflineSync.flush(state.token);
-      const [assets, tickets, techs] = await Promise.all([
+      const [assets, tickets, techs, materials] = await Promise.all([
         api('/api/assets'),
         api('/api/tickets'),
-        api('/api/technicians')
+        api('/api/technicians'),
+        api('/api/materials')
       ]);
       state.assets = assets;
       state.tickets = tickets;
       state.techs = techs;
+      state.materials = materials;
       OfflineSync.saveCache(assets, tickets, techs);
+      OfflineSync.saveMaterials(materials);
+
+      if (isManager()) {
+        try {
+          state.techsAdmin = await api('/api/technicians/all');
+        } catch {
+          state.techsAdmin = [];
+        }
+      }
     } catch {
       // Fallback to cache silently when offline/unreachable
     }
@@ -197,7 +241,7 @@ function renderTickets() {
         <article class="card">
           <div class="card-top">
             <div>
-              <h4 class="card-title">${t.title}</h4>
+              <h4 class="card-title">${t.title} <span class="ticket-number">${ticketNumberLabel(t)}</span></h4>
               <p class="card-meta">${t.asset_code ? `[${t.asset_code}] ` : ''}${t.asset_name || 'Local não vinculado'}</p>
             </div>
             <span class="badge badge-${t.status}">${statusLabel(t.status)}</span>
@@ -207,8 +251,12 @@ function renderTickets() {
           <p class="card-meta">
             Prioridade: <strong>${t.priority}</strong> • Técnico: <strong>${t.assigned_name || 'Não atribuído'}</strong>
           </p>
+          <p class="card-meta">
+            Solicitado por: <strong>${t.reported_by_type === 'secretario' ? 'Secretário/Prefeitura' : 'População'}${t.reported_by_name ? ` — ${esc(t.reported_by_name)}` : ''}</strong>
+          </p>
           ${t.resolution_notes ? `<p class="card-meta"><strong>Resolução:</strong> ${t.resolution_notes}</p>` : ''}
           ${t.materials_used ? `<div class="materials-tag"><strong>Materiais:</strong> ${t.materials_used}</div>` : ''}
+          ${t.photo_before ? `<img class="card-photo" src="${t.photo_before}" alt="Foto enviada na abertura do chamado" />` : ''}
           ${t.photo_after ? `<img class="card-photo" src="${t.photo_after}" alt="Foto do conserto" />` : ''}
           <div class="card-actions">
             ${canStart ? `<button class="btn btn-primary btn-sm" onclick="startTicket(${t.id || 'null'}, '${t.client_id || ''}')">Iniciar Atendimento (GPS)</button>` : ''}
@@ -263,6 +311,106 @@ function renderStreetsDatalist() {
   dl.innerHTML = unique.map((s) => `<option value="${esc(s)}"></option>`).join('');
 }
 
+function renderTecnicos() {
+  const container = $('#tecnicos-list');
+  if (!container) return;
+  if (!state.techsAdmin.length) {
+    container.innerHTML = '<p class="card-meta">Nenhum técnico cadastrado ainda.</p>';
+    return;
+  }
+  container.innerHTML = state.techsAdmin
+    .map(
+      (t) => `
+      <article class="card">
+        <div class="card-top">
+          <div>
+            <h4 class="card-title">${esc(t.name)}</h4>
+            <p class="card-meta">Usuário: ${esc(t.username)}</p>
+          </div>
+          <span class="status-pill ${t.active ? 'status-active' : 'status-inactive'}">${t.active ? 'Ativo' : 'Inativo'}</span>
+        </div>
+        <div class="card-actions">
+          <button class="btn btn-ghost btn-sm" onclick="openTecnicoModal(${t.id})">Editar</button>
+          <button class="btn btn-ghost btn-sm" onclick="toggleTecnicoActive(${t.id}, ${!t.active})">${t.active ? 'Desativar' : 'Reativar'}</button>
+        </div>
+      </article>
+    `
+    )
+    .join('');
+}
+
+function renderMateriais() {
+  const container = $('#materiais-list');
+  if (!container) return;
+  if (!state.materials.length) {
+    container.innerHTML = '<p class="card-meta">Nenhum material cadastrado ainda.</p>';
+    return;
+  }
+  container.innerHTML = state.materials
+    .map(
+      (m) => `
+      <article class="card">
+        <div class="card-top">
+          <div>
+            <h4 class="card-title">${esc(m.name)}</h4>
+            ${m.unit ? `<p class="card-meta">Unidade: ${esc(m.unit)}</p>` : ''}
+          </div>
+          <span class="status-pill ${m.active !== false ? 'status-active' : 'status-inactive'}">${m.active !== false ? 'Ativo' : 'Inativo'}</span>
+        </div>
+        <div class="card-actions">
+          <button class="btn btn-ghost btn-sm" onclick="openMaterialModal(${m.id})">Editar</button>
+          <button class="btn btn-ghost btn-sm" onclick="toggleMaterialActive(${m.id}, ${!(m.active !== false)})">${m.active !== false ? 'Desativar' : 'Reativar'}</button>
+        </div>
+      </article>
+    `
+    )
+    .join('');
+}
+
+function renderReport() {
+  const tbody = $('#report-tbody');
+  if (!tbody) return;
+  const q = state.reportSearch.toLowerCase();
+  const rows = state.tickets.filter(
+    (t) =>
+      !q ||
+      String(t.id || '').includes(q.replace('#', '')) ||
+      (t.title || '').toLowerCase().includes(q) ||
+      (t.assigned_name || '').toLowerCase().includes(q) ||
+      (t.asset_name || '').toLowerCase().includes(q) ||
+      (t.asset_code || '').toLowerCase().includes(q)
+  );
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="card-meta">Nenhum chamado encontrado.</td></tr>';
+    return;
+  }
+
+  const fmt = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR') : '—');
+
+  tbody.innerHTML = rows
+    .map((t) => {
+      const reportedLabel = t.reported_by_type === 'secretario'
+        ? `<span class="report-badge-sec">Secretário</span>`
+        : `<span class="report-badge-pop">População</span>`;
+      return `
+      <tr>
+        <td><span class="ticket-number">${ticketNumberLabel(t)}</span></td>
+        <td><strong>${esc(t.title)}</strong><br/><span class="card-meta">${statusLabel(t.status)}</span></td>
+        <td>${esc(t.asset_code ? `[${t.asset_code}] ` : '')}${esc(t.asset_name || t.address || '—')}</td>
+        <td>${reportedLabel}${t.reported_by_name ? `<br/>${esc(t.reported_by_name)}` : ''}</td>
+        <td>${esc(t.assigned_name || '—')}</td>
+        <td>${esc(t.materials_used || '—')}</td>
+        <td>${fmt(t.created_at)}</td>
+        <td>${fmt(t.completed_at)}</td>
+        <td>${t.photo_before ? `<img class="report-thumb" src="${t.photo_before}" alt="Foto do chamado" onclick="window.open('${t.photo_before}', '_blank')" />` : '—'}</td>
+        <td>${t.photo_after ? `<img class="report-thumb" src="${t.photo_after}" alt="Foto da resolução" onclick="window.open('${t.photo_after}', '_blank')" />` : '—'}</td>
+      </tr>
+    `;
+    })
+    .join('');
+}
+
 function renderAll() {
   updateNetworkUI();
   renderKPIs();
@@ -270,6 +418,11 @@ function renderAll() {
   renderTickets();
   renderAssets();
   renderStreetsDatalist();
+  if (isManager()) {
+    renderTecnicos();
+    renderMateriais();
+    renderReport();
+  }
 }
 
 function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1]) {
@@ -308,15 +461,36 @@ function openTicketModal() {
     '<option value="">Sem técnico definido</option>' +
     state.techs.map((t) => `<option value="${t.id}" data-name="${t.name}">${t.name}</option>`).join('');
 
+  $('#ticket-reported-type').value = 'populacao';
+  $('#ticket-reported-name').value = '';
+  $('#ticket-photo').value = '';
+  $('#ticket-photo-preview').classList.add('hidden');
+  state.compressedPhotoBefore = '';
+
   $('#modal-ticket').classList.remove('hidden');
+}
+
+function renderMaterialsGrid() {
+  const grid = $('#materials-grid');
+  if (!grid) return;
+  const active = state.materials.filter((m) => m.active !== false);
+  if (!active.length) {
+    grid.innerHTML = '<p class="card-meta">Nenhum material cadastrado. Peça a um gestor para cadastrar na aba Materiais.</p>';
+    return;
+  }
+  grid.innerHTML = active
+    .map((m) => `<label class="mat-item"><input type="checkbox" value="${esc(m.name)}" /> ${esc(m.name)}${m.unit ? ` (${esc(m.unit)})` : ''}</label>`)
+    .join('');
 }
 
 window.openResolveModal = (id, cid) => {
   $('#resolve-ticket-id').value = id || '';
   $('#resolve-ticket-cid').value = cid || '';
+  const ticket = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
+  $('#resolve-ticket-number').textContent = ticket ? ticketNumberLabel(ticket) : '';
   $('#resolve-notes').value = '';
   $('#resolve-materials-extra').value = '';
-  $$('#materials-grid input[type="checkbox"]').forEach((cb) => (cb.checked = false));
+  renderMaterialsGrid();
   $('#resolve-photo').value = '';
   $('#resolve-preview').classList.add('hidden');
   state.compressedPhoto = '';
@@ -335,6 +509,17 @@ function getGPS() {
 }
 
 window.startTicket = async (id, cid) => {
+  const guardKey = `start-${id || cid}`;
+  if (formSubmitting.has(guardKey)) return;
+  formSubmitting.add(guardKey);
+  try {
+    await startTicketInner(id, cid);
+  } finally {
+    formSubmitting.delete(guardKey);
+  }
+};
+
+async function startTicketInner(id, cid) {
   const gps = await getGPS();
   const payload = {
     id: id || undefined,
@@ -357,7 +542,7 @@ window.startTicket = async (id, cid) => {
   if (target) Object.assign(target, payload);
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
-};
+}
 
 function logout() {
   localStorage.removeItem('smoti_token');
@@ -449,8 +634,7 @@ $('#btn-asset-gps').addEventListener('click', async () => {
   }
 });
 
-$('#form-asset').addEventListener('submit', async (e) => {
-  e.preventDefault();
+$('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[type="submit"]', async (e) => {
   const payload = {
     client_id: OfflineSync.uuid(),
     type: $('#asset-type').value,
@@ -479,12 +663,19 @@ $('#form-asset').addEventListener('submit', async (e) => {
   state.assets.unshift(payload);
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
-});
+}));
 
 $('#btn-new-ticket').addEventListener('click', openTicketModal);
 
-$('#form-ticket').addEventListener('submit', async (e) => {
-  e.preventDefault();
+$('#ticket-photo').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  state.compressedPhotoBefore = await OfflineSync.compressImage(file);
+  $('#ticket-photo-preview').src = state.compressedPhotoBefore;
+  $('#ticket-photo-preview').classList.remove('hidden');
+});
+
+$('#form-ticket').addEventListener('submit', guardSubmit('form-ticket', 'button[type="submit"]', async (e) => {
   const assetOpt = $('#ticket-asset').selectedOptions[0];
   const techOpt = $('#ticket-tech').selectedOptions[0];
   const neighborhood = $('#ticket-neighborhood').value.trim();
@@ -501,7 +692,10 @@ $('#form-ticket').addEventListener('submit', async (e) => {
     description: $('#ticket-desc').value.trim(),
     priority: $('#ticket-priority').value,
     assigned_to: techOpt && techOpt.value ? Number(techOpt.value) : null,
-    assigned_name: techOpt && techOpt.value ? techOpt.dataset.name : ''
+    assigned_name: techOpt && techOpt.value ? techOpt.dataset.name : '',
+    reported_by_type: $('#ticket-reported-type').value,
+    reported_by_name: $('#ticket-reported-name').value.trim(),
+    photo_before: state.compressedPhotoBefore || ''
   };
 
   $('#modal-ticket').classList.add('hidden');
@@ -519,7 +713,7 @@ $('#form-ticket').addEventListener('submit', async (e) => {
   state.tickets.unshift({ ...payload, status: 'aberto', created_at: new Date().toISOString() });
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
-});
+}));
 
 $('#resolve-photo').addEventListener('change', async (e) => {
   const file = e.target.files[0];
@@ -529,8 +723,7 @@ $('#resolve-photo').addEventListener('change', async (e) => {
   $('#resolve-preview').classList.remove('hidden');
 });
 
-$('#form-resolve').addEventListener('submit', async (e) => {
-  e.preventDefault();
+$('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'button[type="submit"]', async (e) => {
   const id = $('#resolve-ticket-id').value;
   const cid = $('#resolve-ticket-cid').value;
   const checkedMats = $$('#materials-grid input[type="checkbox"]:checked').map((cb) => cb.value);
@@ -563,9 +756,122 @@ $('#form-resolve').addEventListener('submit', async (e) => {
   }
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
+}));
+
+// EQUIPE (TECNICOS)
+window.openTecnicoModal = (id) => {
+  const tech = id ? state.techsAdmin.find((t) => t.id === id) : null;
+  $('#tecnico-error').classList.add('hidden');
+  $('#tecnico-id').value = tech ? tech.id : '';
+  $('#tecnico-name').value = tech ? tech.name : '';
+  $('#tecnico-username').value = tech ? tech.username : '';
+  $('#tecnico-password').value = '';
+  $('#tecnico-password-label').textContent = tech ? 'Nova senha (deixe em branco para manter)' : 'Senha';
+  $('#tecnico-password').placeholder = tech ? 'Deixe em branco para não alterar' : 'Ex: smoti2026';
+  $('#tecnico-active').checked = tech ? Boolean(tech.active) : true;
+  $('#tecnico-active-wrap').classList.toggle('hidden', !tech);
+  $('#modal-tecnico-title').textContent = tech ? 'Editar Técnico' : 'Novo Técnico';
+  $('#modal-tecnico').classList.remove('hidden');
+};
+
+window.toggleTecnicoActive = async (id, nextActive) => {
+  try {
+    await api(`/api/technicians/${id}`, { method: 'PATCH', body: JSON.stringify({ active: nextActive }) });
+    await loadData();
+  } catch (err) {
+    alert(err.message);
+  }
+};
+
+$('#btn-new-tecnico').addEventListener('click', () => openTecnicoModal());
+
+$('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'button[type="submit"]', async (e) => {
+  const id = $('#tecnico-id').value;
+  const name = $('#tecnico-name').value.trim();
+  const username = $('#tecnico-username').value.trim();
+  const password = $('#tecnico-password').value;
+  $('#tecnico-error').classList.add('hidden');
+
+  try {
+    if (id) {
+      const payload = { name, username, active: $('#tecnico-active').checked };
+      if (password) payload.password = password;
+      await api(`/api/technicians/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+    } else {
+      if (!password) throw new Error('Defina uma senha para o novo técnico');
+      await api('/api/technicians', { method: 'POST', body: JSON.stringify({ name, username, password }) });
+    }
+    $('#modal-tecnico').classList.add('hidden');
+    await loadData();
+  } catch (err) {
+    $('#tecnico-error').textContent = err.message;
+    $('#tecnico-error').classList.remove('hidden');
+  }
+}));
+
+// MATERIAIS
+window.openMaterialModal = (id) => {
+  const mat = id ? state.materials.find((m) => m.id === id) : null;
+  $('#material-error').classList.add('hidden');
+  $('#material-id').value = mat ? mat.id : '';
+  $('#material-name').value = mat ? mat.name : '';
+  $('#material-unit').value = mat ? mat.unit || '' : '';
+  $('#material-active').checked = mat ? mat.active !== false : true;
+  $('#material-active-wrap').classList.toggle('hidden', !mat);
+  $('#modal-material-title').textContent = mat ? 'Editar Material' : 'Novo Material';
+  $('#modal-material').classList.remove('hidden');
+};
+
+window.toggleMaterialActive = async (id, nextActive) => {
+  try {
+    await api(`/api/materials/${id}`, { method: 'PATCH', body: JSON.stringify({ active: nextActive }) });
+    await loadData();
+  } catch (err) {
+    alert(err.message);
+  }
+};
+
+$('#btn-new-material').addEventListener('click', () => openMaterialModal());
+
+$('#form-material').addEventListener('submit', guardSubmit('form-material', 'button[type="submit"]', async (e) => {
+  const id = $('#material-id').value;
+  const name = $('#material-name').value.trim();
+  const unit = $('#material-unit').value.trim();
+  $('#material-error').classList.add('hidden');
+
+  try {
+    if (id) {
+      await api(`/api/materials/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name, unit, active: $('#material-active').checked })
+      });
+    } else {
+      await api('/api/materials', { method: 'POST', body: JSON.stringify({ name, unit }) });
+    }
+    $('#modal-material').classList.add('hidden');
+    await loadData();
+  } catch (err) {
+    $('#material-error').textContent = err.message;
+    $('#material-error').classList.remove('hidden');
+  }
+}));
+
+$('#report-search').addEventListener('input', (e) => {
+  state.reportSearch = e.target.value;
+  renderReport();
 });
 
-$('#btn-sync').addEventListener('click', () => loadData());
+$('#btn-sync').addEventListener('click', async () => {
+  if (formSubmitting.has('sync')) return;
+  formSubmitting.add('sync');
+  $('#btn-sync').disabled = true;
+  try {
+    await loadData();
+  } finally {
+    formSubmitting.delete('sync');
+    $('#btn-sync').disabled = false;
+  }
+});
 window.addEventListener('online', () => {
   updateNetworkUI();
   loadData();

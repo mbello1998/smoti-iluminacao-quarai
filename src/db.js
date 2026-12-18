@@ -9,14 +9,29 @@ let pool = null;
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
+const DEFAULT_MATERIALS = [
+  'Reator 250W', 'Reator 400W', 'Lâmpada Vapor Metálico 250W', 'Lâmpada Vapor Metálico 400W',
+  'Lâmpada LED 50W', 'Lâmpada LED 100W', 'Refletor LED 100W', 'Refletor LED 200W', 'Refletor LED 400W',
+  'Ramal', 'Conector Perfurante', 'Relé Fotoelétrico', 'Base para Relé', 'Cabo / Fio'
+];
+
 function loadLocalDb() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
-    const initial = { users: [], assets: [], tickets: [], seq: { users: 1, assets: 1, tickets: 1 } };
+    const initial = {
+      users: [],
+      assets: [],
+      tickets: [],
+      materials: [],
+      seq: { users: 1, assets: 1, tickets: 1, materials: 1 }
+    };
     fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2));
     return initial;
   }
-  return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  const db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  if (!db.materials) db.materials = [];
+  if (!db.seq.materials) db.seq.materials = 1;
+  return db;
 }
 
 function saveLocalDb(db) {
@@ -78,12 +93,24 @@ async function initDb() {
         materials_used TEXT DEFAULT '',
         photo_before TEXT DEFAULT '',
         photo_after TEXT DEFAULT '',
+        reported_by_type TEXT NOT NULL DEFAULT 'populacao' CHECK (reported_by_type IN ('secretario', 'populacao')),
+        reported_by_name TEXT DEFAULT '',
         lat DOUBLE PRECISION,
         lng DOUBLE PRECISION
       );
 
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS address TEXT DEFAULT '';
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS materials_used TEXT DEFAULT '';
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reported_by_type TEXT NOT NULL DEFAULT 'populacao';
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reported_by_name TEXT DEFAULT '';
+
+      CREATE TABLE IF NOT EXISTS materials (
+        id SERIAL PRIMARY KEY,
+        name TEXT UNIQUE NOT NULL,
+        unit TEXT DEFAULT '',
+        active BOOLEAN DEFAULT TRUE,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      );
     `);
 
     const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM users');
@@ -97,6 +124,13 @@ async function initDb() {
          ('Técnico João', 'tecnico2', $1, 'tecnico')`,
         [hash]
       );
+    }
+
+    const matCount = await pool.query('SELECT COUNT(*)::int AS count FROM materials');
+    if (matCount.rows[0].count === 0) {
+      for (const name of DEFAULT_MATERIALS) {
+        await pool.query('INSERT INTO materials (name) VALUES ($1) ON CONFLICT (name) DO NOTHING', [name]);
+      }
     }
 
     const seedPath = path.join(__dirname, 'seed-assets.json');
@@ -150,6 +184,16 @@ async function initDb() {
         saveLocalDb(db);
       }
     }
+    if (db.materials.length === 0) {
+      db.materials = DEFAULT_MATERIALS.map((name) => ({
+        id: db.seq.materials++,
+        name,
+        unit: '',
+        active: true,
+        created_at: new Date().toISOString()
+      }));
+      saveLocalDb(db);
+    }
   }
 }
 
@@ -184,15 +228,24 @@ async function upsertAsset(data, userId) {
   const now = new Date().toISOString();
   if (USE_PG) {
     if (data.client_id) {
-      const existing = await pool.query('SELECT id FROM assets WHERE client_id = $1', [data.client_id]);
-      if (existing.rows[0]) {
-        const { rows } = await pool.query(
-          `UPDATE assets SET type=$1, code=$2, name=$3, address=$4, neighborhood=$5, lat=$6, lng=$7, status=$8, notes=$9, updated_at=NOW()
-           WHERE client_id=$10 RETURNING *`,
-          [data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', data.client_id]
-        );
-        return rows[0];
-      }
+      // INSERT atômico com ON CONFLICT: evita criar dois pontos de mapa duplicados se a
+      // mesma requisição (com o mesmo client_id) chegar duas vezes (retry de sincronização
+      // ou duplo toque no botão de salvar).
+      const insertRes = await pool.query(
+        `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (client_id) DO NOTHING
+         RETURNING *`,
+        [data.client_id, data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', userId]
+      );
+      if (insertRes.rows[0]) return insertRes.rows[0];
+
+      const { rows } = await pool.query(
+        `UPDATE assets SET type=$1, code=$2, name=$3, address=$4, neighborhood=$5, lat=$6, lng=$7, status=$8, notes=$9, updated_at=NOW()
+         WHERE client_id=$10 RETURNING *`,
+        [data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', data.client_id]
+      );
+      return rows[0];
     }
     const { rows } = await pool.query(
       `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes, created_by)
@@ -266,6 +319,62 @@ async function listTickets() {
     });
 }
 
+// Aplica uma atualização a um chamado JÁ EXISTENTE (nunca cria linha nova).
+// Usada tanto pelo caminho "update por id" quanto pelo caminho "update por client_id
+// quando o INSERT por ON CONFLICT detecta que o chamado já existe".
+async function applyTicketUpdate(existing, data, assetId, now) {
+  const status = data.status || existing.status;
+  const startedAt = status === 'em_andamento' && !existing.started_at ? now : existing.started_at;
+  const completedAt = status === 'concluido' && !existing.completed_at ? now : existing.completed_at;
+  const { rows } = await pool.query(
+    `UPDATE tickets SET
+      title = COALESCE($1, title),
+      address = COALESCE($2, address),
+      description = COALESCE($3, description),
+      priority = COALESCE($4, priority),
+      status = $5,
+      assigned_to = COALESCE($6, assigned_to),
+      assigned_name = COALESCE($7, assigned_name),
+      started_at = $8,
+      completed_at = $9,
+      resolution_notes = COALESCE($10, resolution_notes),
+      materials_used = COALESCE($11, materials_used),
+      photo_before = COALESCE($12, photo_before),
+      photo_after = COALESCE($13, photo_after),
+      reported_by_type = COALESCE($14, reported_by_type),
+      reported_by_name = COALESCE($15, reported_by_name),
+      lat = COALESCE($16, lat),
+      lng = COALESCE($17, lng)
+     WHERE id = $18 RETURNING *`,
+    [
+      data.title ?? null,
+      data.address ?? null,
+      data.description ?? null,
+      data.priority ?? null,
+      status,
+      data.assigned_to ?? null,
+      data.assigned_name ?? null,
+      startedAt,
+      completedAt,
+      data.resolution_notes ?? null,
+      data.materials_used ?? null,
+      data.photo_before ?? null,
+      data.photo_after ?? null,
+      data.reported_by_type ?? null,
+      data.reported_by_name ?? null,
+      data.lat ?? null,
+      data.lng ?? null,
+      existing.id
+    ]
+  );
+  if (assetId && status === 'concluido') {
+    await pool.query("UPDATE assets SET status = 'ativo', updated_at = NOW() WHERE id = $1", [assetId]);
+  } else if (assetId && status === 'em_andamento') {
+    await pool.query("UPDATE assets SET status = 'manutencao', updated_at = NOW() WHERE id = $1", [assetId]);
+  }
+  return rows[0];
+}
+
 async function upsertTicket(data, user) {
   const now = new Date().toISOString();
   if (USE_PG) {
@@ -275,90 +384,66 @@ async function upsertTicket(data, user) {
       if (aRes.rows[0]) assetId = aRes.rows[0].id;
     }
 
-    let existing = null;
+    // Caminho 1: atualização de uma linha já conhecida pelo id numérico (ex: técnico
+    // concluindo o chamado). A linha já existe com certeza, não há criação envolvida
+    // e portanto não há risco de duplicidade aqui.
     if (data.id) {
       const res = await pool.query('SELECT * FROM tickets WHERE id = $1', [data.id]);
-      existing = res.rows[0];
-    } else if (data.client_id) {
-      const res = await pool.query('SELECT * FROM tickets WHERE client_id = $1', [data.client_id]);
-      existing = res.rows[0];
+      const existing = res.rows[0];
+      if (!existing) throw new Error('Chamado não encontrado');
+      return applyTicketUpdate(existing, data, assetId, now);
     }
 
-    if (existing) {
-      const status = data.status || existing.status;
-      const startedAt = status === 'em_andamento' && !existing.started_at ? now : existing.started_at;
-      const completedAt = status === 'concluido' && !existing.completed_at ? now : existing.completed_at;
-      const { rows } = await pool.query(
-        `UPDATE tickets SET
-          title = COALESCE($1, title),
-          address = COALESCE($2, address),
-          description = COALESCE($3, description),
-          priority = COALESCE($4, priority),
-          status = $5,
-          assigned_to = COALESCE($6, assigned_to),
-          assigned_name = COALESCE($7, assigned_name),
-          started_at = $8,
-          completed_at = $9,
-          resolution_notes = COALESCE($10, resolution_notes),
-          materials_used = COALESCE($11, materials_used),
-          photo_before = COALESCE($12, photo_before),
-          photo_after = COALESCE($13, photo_after),
-          lat = COALESCE($14, lat),
-          lng = COALESCE($15, lng)
-         WHERE id = $16 RETURNING *`,
+    // Caminho 2: criação (ou reenvio) de um chamado identificado por client_id.
+    // O INSERT com ON CONFLICT (client_id) DO NOTHING é ATÔMICO no Postgres: mesmo que
+    // duas requisições cheguem ao mesmo tempo para o mesmo client_id (duplo toque no
+    // botão, reenvio de sincronização após resposta perdida na rede), o banco garante
+    // que só uma linha é criada. A outra cai no "DO NOTHING" e segue para o UPDATE.
+    if (data.client_id) {
+      const insertRes = await pool.query(
+        `INSERT INTO tickets (client_id, asset_id, asset_client_id, title, address, description, priority, status, assigned_to, assigned_name, created_by, photo_before, reported_by_type, reported_by_name, lat, lng)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+         ON CONFLICT (client_id) DO NOTHING
+         RETURNING *`,
         [
-          data.title ?? null,
-          data.address ?? null,
-          data.description ?? null,
-          data.priority ?? null,
-          status,
-          data.assigned_to ?? null,
-          data.assigned_name ?? null,
-          startedAt,
-          completedAt,
-          data.resolution_notes ?? null,
-          data.materials_used ?? null,
-          data.photo_before ?? null,
-          data.photo_after ?? null,
-          data.lat ?? null,
-          data.lng ?? null,
-          existing.id
+          data.client_id,
+          assetId,
+          data.asset_client_id || null,
+          data.title,
+          data.address || '',
+          data.description || '',
+          data.priority || 'media',
+          data.status || 'aberto',
+          data.assigned_to || null,
+          data.assigned_name || '',
+          user.id,
+          data.photo_before || '',
+          data.reported_by_type || 'populacao',
+          data.reported_by_name || '',
+          data.lat || null,
+          data.lng || null
         ]
       );
-      if (assetId && status === 'concluido') {
-        await pool.query("UPDATE assets SET status = 'ativo', updated_at = NOW() WHERE id = $1", [assetId]);
-      } else if (assetId && status === 'em_andamento') {
-        await pool.query("UPDATE assets SET status = 'manutencao', updated_at = NOW() WHERE id = $1", [assetId]);
+      if (insertRes.rows[0]) {
+        if (assetId) {
+          await pool.query("UPDATE assets SET status = 'defeito', updated_at = NOW() WHERE id = $1", [assetId]);
+        }
+        return insertRes.rows[0];
       }
-      return rows[0];
+      // Conflito: já existe um chamado com esse client_id (reenvio/retry). Trata como
+      // atualização em vez de criar uma segunda linha.
+      const res = await pool.query('SELECT * FROM tickets WHERE client_id = $1', [data.client_id]);
+      return applyTicketUpdate(res.rows[0], data, assetId, now);
     }
 
-    const { rows } = await pool.query(
-      `INSERT INTO tickets (client_id, asset_id, asset_client_id, title, address, description, priority, status, assigned_to, assigned_name, created_by, photo_before, lat, lng)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-      [
-        data.client_id || null,
-        assetId,
-        data.asset_client_id || null,
-        data.title,
-        data.address || '',
-        data.description || '',
-        data.priority || 'media',
-        data.status || 'aberto',
-        data.assigned_to || null,
-        data.assigned_name || '',
-        user.id,
-        data.photo_before || '',
-        data.lat || null,
-        data.lng || null
-      ]
-    );
-    if (assetId) {
-      await pool.query("UPDATE assets SET status = 'defeito', updated_at = NOW() WHERE id = $1", [assetId]);
-    }
-    return rows[0];
+    throw new Error('Chamado precisa de id ou client_id');
   }
 
+  // LIMITAÇÃO CONHECIDA deste modo (sem Postgres, usado só sem DATABASE_URL configurada):
+  // a checagem de duplicidade abaixo não é atômica como no Postgres (não há ON CONFLICT
+  // em arquivo JSON). Em uso normal (um usuário de cada vez, sem concorrência real) isso
+  // nunca vira problema; mas é por isso que o modo de produção recomendado é sempre com
+  // Postgres (DATABASE_URL), que é a trava de verdade contra chamados duplicados.
   const db = loadLocalDb();
   let asset = data.asset_id ? db.assets.find((a) => a.id === Number(data.asset_id)) : null;
   if (!asset && data.asset_client_id) asset = db.assets.find((a) => a.client_id === data.asset_client_id);
@@ -382,6 +467,8 @@ async function upsertTicket(data, user) {
       materials_used: data.materials_used ?? item.materials_used,
       photo_before: data.photo_before ?? item.photo_before,
       photo_after: data.photo_after ?? item.photo_after,
+      reported_by_type: data.reported_by_type ?? item.reported_by_type,
+      reported_by_name: data.reported_by_name ?? item.reported_by_name,
       lat: data.lat ?? item.lat,
       lng: data.lng ?? item.lng
     });
@@ -410,6 +497,8 @@ async function upsertTicket(data, user) {
       materials_used: '',
       photo_before: data.photo_before || '',
       photo_after: data.photo_after || '',
+      reported_by_type: data.reported_by_type || 'populacao',
+      reported_by_name: data.reported_by_name || '',
       lat: data.lat || null,
       lng: data.lng || null
     };
@@ -423,6 +512,134 @@ async function upsertTicket(data, user) {
   return item;
 }
 
+async function listTechniciansAdmin() {
+  if (USE_PG) {
+    const { rows } = await pool.query(
+      "SELECT id, name, username, role, active FROM users WHERE role = 'tecnico' ORDER BY active DESC, name"
+    );
+    return rows;
+  }
+  const db = loadLocalDb();
+  return db.users
+    .filter((u) => u.role === 'tecnico')
+    .map(({ id, name, username, role, active }) => ({ id, name, username, role, active }));
+}
+
+async function createTechnician({ name, username, password }) {
+  const hash = await bcrypt.hash(password, 10);
+  const uname = String(username).trim().toLowerCase();
+  if (USE_PG) {
+    const { rows } = await pool.query(
+      `INSERT INTO users (name, username, password_hash, role, active) VALUES ($1,$2,$3,'tecnico', TRUE)
+       RETURNING id, name, username, role, active`,
+      [name, uname, hash]
+    );
+    return rows[0];
+  }
+  const db = loadLocalDb();
+  if (db.users.some((u) => u.username === uname)) {
+    throw new Error('Já existe um usuário com esse nome de usuário');
+  }
+  const item = { id: db.seq.users++, name, username: uname, password_hash: hash, role: 'tecnico', active: true };
+  db.users.push(item);
+  saveLocalDb(db);
+  const { password_hash, ...safe } = item;
+  return safe;
+}
+
+async function updateTechnician(id, data) {
+  if (USE_PG) {
+    const sets = [];
+    const vals = [];
+    let i = 1;
+    if (data.name !== undefined) { sets.push(`name = $${i++}`); vals.push(data.name); }
+    if (data.username !== undefined) { sets.push(`username = $${i++}`); vals.push(String(data.username).trim().toLowerCase()); }
+    if (data.active !== undefined) { sets.push(`active = $${i++}`); vals.push(Boolean(data.active)); }
+    if (data.password) {
+      const hash = await bcrypt.hash(data.password, 10);
+      sets.push(`password_hash = $${i++}`);
+      vals.push(hash);
+    }
+    if (!sets.length) {
+      const { rows } = await pool.query('SELECT id, name, username, role, active FROM users WHERE id = $1', [id]);
+      return rows[0];
+    }
+    vals.push(id);
+    const { rows } = await pool.query(
+      `UPDATE users SET ${sets.join(', ')} WHERE id = $${i} AND role = 'tecnico' RETURNING id, name, username, role, active`,
+      vals
+    );
+    return rows[0];
+  }
+  const db = loadLocalDb();
+  const item = db.users.find((u) => u.id === Number(id) && u.role === 'tecnico');
+  if (!item) throw new Error('Técnico não encontrado');
+  if (data.name !== undefined) item.name = data.name;
+  if (data.username !== undefined) item.username = String(data.username).trim().toLowerCase();
+  if (data.active !== undefined) item.active = Boolean(data.active);
+  if (data.password) item.password_hash = await bcrypt.hash(data.password, 10);
+  saveLocalDb(db);
+  const { password_hash, ...safe } = item;
+  return safe;
+}
+
+async function listMaterials() {
+  if (USE_PG) {
+    const { rows } = await pool.query('SELECT * FROM materials ORDER BY active DESC, name');
+    return rows;
+  }
+  const db = loadLocalDb();
+  return [...db.materials].sort((a, b) => (a.active === b.active ? a.name.localeCompare(b.name) : a.active ? -1 : 1));
+}
+
+async function createMaterial({ name, unit }) {
+  if (USE_PG) {
+    const { rows } = await pool.query(
+      `INSERT INTO materials (name, unit) VALUES ($1,$2)
+       ON CONFLICT (name) DO UPDATE SET active = TRUE RETURNING *`,
+      [name, unit || '']
+    );
+    return rows[0];
+  }
+  const db = loadLocalDb();
+  let item = db.materials.find((m) => m.name.toLowerCase() === String(name).toLowerCase());
+  if (item) {
+    item.active = true;
+    if (unit !== undefined) item.unit = unit;
+  } else {
+    item = { id: db.seq.materials++, name, unit: unit || '', active: true, created_at: new Date().toISOString() };
+    db.materials.push(item);
+  }
+  saveLocalDb(db);
+  return item;
+}
+
+async function updateMaterial(id, data) {
+  if (USE_PG) {
+    const sets = [];
+    const vals = [];
+    let i = 1;
+    if (data.name !== undefined) { sets.push(`name = $${i++}`); vals.push(data.name); }
+    if (data.unit !== undefined) { sets.push(`unit = $${i++}`); vals.push(data.unit); }
+    if (data.active !== undefined) { sets.push(`active = $${i++}`); vals.push(Boolean(data.active)); }
+    if (!sets.length) {
+      const { rows } = await pool.query('SELECT * FROM materials WHERE id = $1', [id]);
+      return rows[0];
+    }
+    vals.push(id);
+    const { rows } = await pool.query(`UPDATE materials SET ${sets.join(', ')} WHERE id = $${i} RETURNING *`, vals);
+    return rows[0];
+  }
+  const db = loadLocalDb();
+  const item = db.materials.find((m) => m.id === Number(id));
+  if (!item) throw new Error('Material não encontrado');
+  if (data.name !== undefined) item.name = data.name;
+  if (data.unit !== undefined) item.unit = data.unit;
+  if (data.active !== undefined) item.active = Boolean(data.active);
+  saveLocalDb(db);
+  return item;
+}
+
 module.exports = {
   initDb,
   findUserByUsername,
@@ -430,5 +647,11 @@ module.exports = {
   listAssets,
   upsertAsset,
   listTickets,
-  upsertTicket
+  upsertTicket,
+  listTechniciansAdmin,
+  createTechnician,
+  updateTechnician,
+  listMaterials,
+  createMaterial,
+  updateMaterial
 };

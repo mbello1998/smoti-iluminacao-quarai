@@ -78,6 +78,64 @@ app.post('/api/assets', authMiddleware, requireManager, async (req, res) => {
   }
 });
 
+app.get('/api/technicians/all', authMiddleware, requireManager, async (req, res) => {
+  try {
+    res.json(await db.listTechniciansAdmin());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/technicians', authMiddleware, requireManager, async (req, res) => {
+  try {
+    const { name, username, password } = req.body || {};
+    if (!name || !username || !password) {
+      return res.status(400).json({ error: 'Nome, usuário e senha são obrigatórios' });
+    }
+    const tech = await db.createTechnician({ name, username, password });
+    res.json(tech);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/technicians/:id', authMiddleware, requireManager, async (req, res) => {
+  try {
+    const tech = await db.updateTechnician(req.params.id, req.body || {});
+    res.json(tech);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/materials', authMiddleware, async (req, res) => {
+  try {
+    res.json(await db.listMaterials());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/materials', authMiddleware, requireManager, async (req, res) => {
+  try {
+    const { name, unit } = req.body || {};
+    if (!name) return res.status(400).json({ error: 'Nome do material é obrigatório' });
+    const mat = await db.createMaterial({ name, unit });
+    res.json(mat);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/materials/:id', authMiddleware, requireManager, async (req, res) => {
+  try {
+    const mat = await db.updateMaterial(req.params.id, req.body || {});
+    res.json(mat);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/tickets', authMiddleware, async (req, res) => {
   try {
     res.json(await db.listTickets());

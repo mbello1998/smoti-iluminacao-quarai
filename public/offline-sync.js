@@ -3,6 +3,7 @@ window.OfflineSync = (() => {
     ASSETS: 'smoti_assets_cache',
     TICKETS: 'smoti_tickets_cache',
     TECHS: 'smoti_techs_cache',
+    MATERIALS: 'smoti_materials_cache',
     QUEUE: 'smoti_pending_queue'
   };
 
@@ -103,6 +104,14 @@ window.OfflineSync = (() => {
     });
   }
 
+  function saveMaterials(materials) {
+    writeJson(KEYS.MATERIALS, materials || []);
+  }
+
+  function getMaterials() {
+    return readJson(KEYS.MATERIALS, []);
+  }
+
   return {
     uuid,
     getQueue,
@@ -110,6 +119,8 @@ window.OfflineSync = (() => {
     saveCache,
     getCache,
     flush,
-    compressImage
+    compressImage,
+    saveMaterials,
+    getMaterials
   };
 })();

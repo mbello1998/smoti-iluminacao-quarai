@@ -84,6 +84,9 @@
       <button class="tab active" data-tab="mapa">Mapa</button>
       <button class="tab" data-tab="chamados">Chamados</button>
       <button class="tab" data-tab="ativos">Mapeamento</button>
+      <button class="tab manager-only" data-tab="relatorio">Relatório</button>
+      <button class="tab manager-only" data-tab="equipe">Equipe</button>
+      <button class="tab manager-only" data-tab="materiais">Materiais</button>
     </nav>
 
     <main class="main-content">
@@ -123,6 +126,50 @@
           <button id="btn-new-asset" class="btn btn-primary btn-sm manager-only">+ Novo Ponto</button>
         </div>
         <div id="assets-list" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB: RELATORIO (CORRELACAO SERVICO x MATERIAIS x TECNICO) -->
+      <section id="tab-relatorio" class="tab-panel">
+        <div class="panel-header">
+          <input type="search" id="report-search" class="search-input" placeholder="Buscar por nº do chamado, título, técnico ou local..." />
+        </div>
+        <div class="table-wrap">
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>Nº</th>
+                <th>Chamado</th>
+                <th>Local</th>
+                <th>Solicitado por</th>
+                <th>Técnico</th>
+                <th>Materiais Usados</th>
+                <th>Criado em</th>
+                <th>Resolvido em</th>
+                <th>Foto Chamado</th>
+                <th>Foto Resolução</th>
+              </tr>
+            </thead>
+            <tbody id="report-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB: EQUIPE (TECNICOS) -->
+      <section id="tab-equipe" class="tab-panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Técnicos</h3>
+          <button id="btn-new-tecnico" class="btn btn-primary btn-sm">+ Novo Técnico</button>
+        </div>
+        <div id="tecnicos-list" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB: MATERIAIS -->
+      <section id="tab-materiais" class="tab-panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Catálogo de Materiais</h3>
+          <button id="btn-new-material" class="btn btn-primary btn-sm">+ Novo Material</button>
+        </div>
+        <div id="materiais-list" class="cards-grid"></div>
       </section>
     </main>
   </div>
@@ -243,6 +290,24 @@
           <span>Descrição</span>
           <textarea id="ticket-desc" rows="2" placeholder="Detalhes do serviço..."></textarea>
         </label>
+        <div class="row-2">
+          <label>
+            <span>Chamado feito por</span>
+            <select id="ticket-reported-type">
+              <option value="populacao" selected>População</option>
+              <option value="secretario">Secretário / Prefeitura</option>
+            </select>
+          </label>
+          <label>
+            <span>Nome de quem solicitou</span>
+            <input type="text" id="ticket-reported-name" placeholder="Ex: Fulano de Tal" />
+          </label>
+        </div>
+        <label>
+          <span>Foto do problema (opcional)</span>
+          <input type="file" id="ticket-photo" accept="image/*" capture="environment" />
+        </label>
+        <img id="ticket-photo-preview" class="photo-preview hidden" alt="Prévia da foto do chamado" />
         <button type="submit" class="btn btn-primary btn-full">Registrar Chamado</button>
       </form>
     </div>
@@ -252,7 +317,7 @@
   <div id="modal-resolve" class="modal hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Concluir Chamado</h3>
+        <h3>Concluir Chamado <span id="resolve-ticket-number" class="ticket-number"></span></h3>
         <button class="btn-close" data-close="modal-resolve">&times;</button>
       </div>
       <form id="form-resolve" class="form-stack">
@@ -264,22 +329,7 @@
         </label>
         <div class="materials-box">
           <span class="materials-title">Materiais Usados</span>
-          <div class="materials-grid" id="materials-grid">
-            <label class="mat-item"><input type="checkbox" value="Reator 250W" /> Reator 250W</label>
-            <label class="mat-item"><input type="checkbox" value="Reator 400W" /> Reator 400W</label>
-            <label class="mat-item"><input type="checkbox" value="Lâmpada Vapor Metálico 250W" /> Lâmp. Vapor Met. 250W</label>
-            <label class="mat-item"><input type="checkbox" value="Lâmpada Vapor Metálico 400W" /> Lâmp. Vapor Met. 400W</label>
-            <label class="mat-item"><input type="checkbox" value="Lâmpada LED 50W" /> Lâmp. LED 50W</label>
-            <label class="mat-item"><input type="checkbox" value="Lâmpada LED 100W" /> Lâmp. LED 100W</label>
-            <label class="mat-item"><input type="checkbox" value="Refletor LED 100W" /> Refletor 100W</label>
-            <label class="mat-item"><input type="checkbox" value="Refletor LED 200W" /> Refletor 200W</label>
-            <label class="mat-item"><input type="checkbox" value="Refletor LED 400W" /> Refletor 400W</label>
-            <label class="mat-item"><input type="checkbox" value="Ramal" /> Ramal</label>
-            <label class="mat-item"><input type="checkbox" value="Conector Perfurante" /> Conector Perfurante</label>
-            <label class="mat-item"><input type="checkbox" value="Relé Fotoelétrico" /> Relé Fotoelétrico</label>
-            <label class="mat-item"><input type="checkbox" value="Base para Relé" /> Base p/ Relé</label>
-            <label class="mat-item"><input type="checkbox" value="Cabo / Fio" /> Cabo / Fio</label>
-          </div>
+          <div class="materials-grid" id="materials-grid"></div>
           <input type="text" id="resolve-materials-extra" placeholder="Outros materiais (ex: 2m cabo 6mm, disjuntor 20A)..." />
         </div>
         <label>
@@ -288,6 +338,62 @@
         </label>
         <img id="resolve-preview" class="photo-preview hidden" alt="Prévia da foto" />
         <button type="submit" class="btn btn-primary btn-full">Finalizar e Anexar Foto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TECNICO (CRIAR/EDITAR) -->
+  <div id="modal-tecnico" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-tecnico-title">Novo Técnico</h3>
+        <button class="btn-close" data-close="modal-tecnico">&times;</button>
+      </div>
+      <form id="form-tecnico" class="form-stack">
+        <input type="hidden" id="tecnico-id" />
+        <label>
+          <span>Nome</span>
+          <input type="text" id="tecnico-name" placeholder="Nome completo" required />
+        </label>
+        <label>
+          <span>Usuário (login)</span>
+          <input type="text" id="tecnico-username" placeholder="ex: tecnico3" required />
+        </label>
+        <label>
+          <span id="tecnico-password-label">Senha</span>
+          <input type="text" id="tecnico-password" placeholder="Ex: smoti2026" />
+        </label>
+        <label class="mat-item" id="tecnico-active-wrap">
+          <input type="checkbox" id="tecnico-active" checked /> Ativo (pode ser atribuído a chamados)
+        </label>
+        <p id="tecnico-error" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Salvar Técnico</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MATERIAL (CRIAR/EDITAR) -->
+  <div id="modal-material" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-material-title">Novo Material</h3>
+        <button class="btn-close" data-close="modal-material">&times;</button>
+      </div>
+      <form id="form-material" class="form-stack">
+        <input type="hidden" id="material-id" />
+        <label>
+          <span>Nome do Material</span>
+          <input type="text" id="material-name" placeholder="Ex: Lâmpada LED 150W" required />
+        </label>
+        <label>
+          <span>Unidade (opcional)</span>
+          <input type="text" id="material-unit" placeholder="Ex: un, m, kg" />
+        </label>
+        <label class="mat-item" id="material-active-wrap">
+          <input type="checkbox" id="material-active" checked /> Ativo (aparece na lista de materiais usados)
+        </label>
+        <p id="material-error" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Salvar Material</button>
       </form>
     </div>
   </div>
