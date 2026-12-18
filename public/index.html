@@ -9,7 +9,7 @@
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -81,12 +81,12 @@
     </section>
 
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="mapa">Mapa</button>
-      <button class="tab" data-tab="chamados">Chamados</button>
-      <button class="tab" data-tab="ativos">Mapeamento</button>
-      <button class="tab manager-only" data-tab="relatorio">Relatório</button>
-      <button class="tab manager-only" data-tab="equipe">Equipe</button>
-      <button class="tab manager-only" data-tab="materiais">Materiais</button>
+      <button class="tab active" data-tab="mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3z"/><path d="M9 7v13M15 4v13"/></svg><span class="tab-label">Mapa</span></button>
+      <button class="tab" data-tab="chamados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="tab-label">Chamados</span></button>
+      <button class="tab" data-tab="ativos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="tab-label">Mapeamento</span></button>
+      <button class="tab manager-only" data-tab="relatorio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg><span class="tab-label">Relatório</span></button>
+      <button class="tab manager-only" data-tab="equipe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg><span class="tab-label">Equipe</span></button>
+      <button class="tab manager-only" data-tab="materiais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg><span class="tab-label">Materiais</span></button>
     </nav>
 
     <main class="main-content">
@@ -396,6 +396,12 @@
         <button type="submit" class="btn btn-primary btn-full">Salvar Material</button>
       </form>
     </div>
+  </div>
+
+  <!-- LIGHTBOX: visualização ampliada de fotos (chamado/resolução) -->
+  <div id="lightbox" class="lightbox hidden" onclick="closeLightbox()">
+    <button class="btn-close" onclick="event.stopPropagation(); closeLightbox()">&times;</button>
+    <img id="lightbox-img" src="" alt="Foto ampliada" onclick="event.stopPropagation()" />
   </div>
 
   <datalist id="streets-datalist"></datalist>

@@ -53,6 +53,16 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+window.openLightbox = (src) => {
+  if (!src) return;
+  $('#lightbox-img').src = src;
+  $('#lightbox').classList.remove('hidden');
+};
+window.closeLightbox = () => {
+  $('#lightbox').classList.add('hidden');
+  $('#lightbox-img').src = '';
+};
+
 function isManager() {
   return state.user && (state.user.role === 'chefe' || state.user.role === 'adjunto');
 }
@@ -180,8 +190,8 @@ function renderMap() {
   state.markersLayer.clearLayers();
 
   const colors = {
-    poste: '#fbbf24',
-    predio_prefeitura: '#38bdf8',
+    poste: '#f5a623',
+    predio_prefeitura: '#45c7c0',
     casa_populacao: '#a78bfa'
   };
 
@@ -189,8 +199,8 @@ function renderMap() {
     if (!a.lat || !a.lng) return;
     const marker = L.circleMarker([a.lat, a.lng], {
       radius: 8,
-      fillColor: colors[a.type] || '#fbbf24',
-      color: a.status === 'defeito' ? '#ef4444' : '#0f172a',
+      fillColor: colors[a.type] || '#f5a623',
+      color: a.status === 'defeito' ? '#f2555f' : '#0a0f1c',
       weight: a.status === 'defeito' ? 3 : 2,
       fillOpacity: 0.92
     });
@@ -209,7 +219,7 @@ function renderMap() {
     .forEach((t) => {
       const techMarker = L.circleMarker([t.lat, t.lng], {
         radius: 11,
-        fillColor: '#22c55e',
+        fillColor: '#35c57e',
         color: '#ffffff',
         weight: 2,
         fillOpacity: 0.95
@@ -238,7 +248,7 @@ function renderTickets() {
       const canStart = t.status === 'aberto';
       const canFinish = t.status === 'em_andamento';
       return `
-        <article class="card">
+        <article class="card" data-status="${t.status}">
           <div class="card-top">
             <div>
               <h4 class="card-title">${t.title} <span class="ticket-number">${ticketNumberLabel(t)}</span></h4>
@@ -256,8 +266,8 @@ function renderTickets() {
           </p>
           ${t.resolution_notes ? `<p class="card-meta"><strong>Resolução:</strong> ${t.resolution_notes}</p>` : ''}
           ${t.materials_used ? `<div class="materials-tag"><strong>Materiais:</strong> ${t.materials_used}</div>` : ''}
-          ${t.photo_before ? `<img class="card-photo" src="${t.photo_before}" alt="Foto enviada na abertura do chamado" />` : ''}
-          ${t.photo_after ? `<img class="card-photo" src="${t.photo_after}" alt="Foto do conserto" />` : ''}
+          ${t.photo_before ? `<img class="card-photo" src="${t.photo_before}" alt="Foto enviada na abertura do chamado" onclick="openLightbox('${t.photo_before}')" />` : ''}
+          ${t.photo_after ? `<img class="card-photo" src="${t.photo_after}" alt="Foto do conserto" onclick="openLightbox('${t.photo_after}')" />` : ''}
           <div class="card-actions">
             ${canStart ? `<button class="btn btn-primary btn-sm" onclick="startTicket(${t.id || 'null'}, '${t.client_id || ''}')">Iniciar Atendimento (GPS)</button>` : ''}
             ${canFinish ? `<button class="btn btn-primary btn-sm" onclick="openResolveModal(${t.id || 'null'}, '${t.client_id || ''}')">Concluir + Foto</button>` : ''}
@@ -403,8 +413,8 @@ function renderReport() {
         <td>${esc(t.materials_used || '—')}</td>
         <td>${fmt(t.created_at)}</td>
         <td>${fmt(t.completed_at)}</td>
-        <td>${t.photo_before ? `<img class="report-thumb" src="${t.photo_before}" alt="Foto do chamado" onclick="window.open('${t.photo_before}', '_blank')" />` : '—'}</td>
-        <td>${t.photo_after ? `<img class="report-thumb" src="${t.photo_after}" alt="Foto da resolução" onclick="window.open('${t.photo_after}', '_blank')" />` : '—'}</td>
+        <td>${t.photo_before ? `<img class="report-thumb" src="${t.photo_before}" alt="Foto do chamado" onclick="openLightbox('${t.photo_before}')" />` : '—'}</td>
+        <td>${t.photo_after ? `<img class="report-thumb" src="${t.photo_after}" alt="Foto da resolução" onclick="openLightbox('${t.photo_after}')" />` : '—'}</td>
       </tr>
     `;
     })
