@@ -24,6 +24,8 @@ if ('serviceWorker' in navigator) {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const editIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg>';
+const activateIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>';
+const deactivateIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>';
 
 // Trava simples contra duplo clique/duplo toque em formulários e botões de ação única:
 // evita disparar duas requisições (e, no caso de chamados, dois registros) a partir do
@@ -35,15 +37,15 @@ function guardSubmit(formId, submitBtnSelector, fn) {
     if (formSubmitting.has(formId)) return;
     formSubmitting.add(formId);
     const btn = submitBtnSelector ? e.target.querySelector(submitBtnSelector) : null;
-    const close = e.target.closest('.origin-dialog')?.querySelector('[data-close]');
+    const closeButtons = e.target.closest('.origin-dialog')?.querySelectorAll('[data-close]') || [];
     if (btn) btn.disabled = true;
-    if (close) close.disabled = true;
+    closeButtons.forEach((close) => { close.disabled = true; });
     try {
       await fn(e);
     } finally {
       formSubmitting.delete(formId);
       if (btn) btn.disabled = false;
-      if (close) close.disabled = false;
+      closeButtons.forEach((close) => { close.disabled = false; });
     }
   };
 }
@@ -69,7 +71,7 @@ window.showToast = (message, type = 'info', timeoutMs = 5000) => {
   };
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
-  el.innerHTML = `<span class="toast-icon" aria-hidden="true">${icons[type] || icons.info}</span><span class="toast-message">${esc(message)}</span><button class="toast-close" aria-label="Fechar aviso">&times;</button>`;
+  el.innerHTML = `<span class="toast-icon" aria-hidden="true">${icons[type] || icons.info}</span><span class="toast-message">${esc(message)}</span><button type="button" class="toast-close" aria-label="Fechar aviso">&times;</button>`;
   el.querySelector('.toast-close').addEventListener('click', () => el.remove());
   container.appendChild(el);
   if (timeoutMs) setTimeout(() => el.remove(), timeoutMs);
@@ -308,8 +310,8 @@ function renderTickets() {
           ${t.photo_after ? `<img class="card-photo" src="${t.photo_after}" alt="Foto do conserto" onclick="openLightbox('${t.photo_after}')" />` : ''}
           <div class="card-actions">
             ${canStart ? `<button class="btn btn-primary btn-sm" onclick="startTicket(${t.id || 'null'}, '${t.client_id || ''}')">Iniciar Atendimento (GPS)</button>` : ''}
-            ${canFinish ? `<button class="btn btn-primary btn-sm" onclick="openResolveModal(${t.id || 'null'}, '${t.client_id || ''}')">Concluir + Foto</button>` : ''}
-            ${(canStart || canFinish) && t.id ? `<button class="btn btn-ghost btn-sm" onclick="openRejectModal(${t.id})">Recusar</button>` : ''}
+            ${canFinish ? `<button type="button" class="btn btn-positive btn-sm" data-dialog-origin="concluir-${esc(t.id || t.client_id)}" onclick="openResolveModal(${t.id || 'null'}, '${t.client_id || ''}', this)">Concluir + Foto</button>` : ''}
+            ${(canStart || canFinish) && t.id ? `<button type="button" class="btn btn-danger btn-sm" data-dialog-origin="recusar-${t.id}" onclick="openRejectModal(${t.id}, this)">Recusar</button>` : ''}
           </div>
         </article>
       `;
@@ -381,7 +383,7 @@ function renderTecnicos() {
         </div>
         <div class="card-actions">
           <button type="button" class="btn btn-sm btn-edit" data-dialog-origin="tecnico-${t.id}" onclick="openTecnicoModal(${t.id}, this)">${editIcon} Editar</button>
-          <button class="btn btn-ghost btn-sm" onclick="toggleTecnicoActive(${t.id}, ${!t.active})">${t.active ? 'Desativar' : 'Reativar'}</button>
+          ${statusButton('technicians', t)}
         </div>
       </article>
     `
@@ -412,12 +414,22 @@ function renderMateriais() {
           : `<p class="card-meta">Estoque não controlado</p>`}
         <div class="card-actions">
           <button type="button" class="btn btn-sm btn-edit" data-dialog-origin="material-${m.id}" onclick="openMaterialModal(${m.id}, this)">${editIcon} Editar</button>
-          <button class="btn btn-ghost btn-sm" onclick="toggleMaterialActive(${m.id}, ${!(m.active !== false)})">${m.active !== false ? 'Desativar' : 'Reativar'}</button>
+          ${statusButton('materials', m)}
         </div>
       </article>
     `
     )
     .join('');
+}
+
+function statusButton(resource, item) {
+  const active = item.active !== false;
+  const label = active ? 'Desativar' : 'Reativar';
+  return `<button type="button" class="btn btn-sm ${active ? 'btn-danger' : 'btn-positive'}"
+    data-dialog-origin="status-${resource}-${item.id}" aria-label="${label} ${esc(item.name)}"
+    onclick="openStatusDialog('${resource}', ${item.id}, this)">
+    ${active ? deactivateIcon : activateIcon} ${label}
+  </button>`;
 }
 
 function renderReport() {
@@ -496,6 +508,7 @@ function dialogOriginFrame(card, origin) {
 }
 
 function showOriginDialog(id, trigger) {
+  if (originDialog) return;
   const modal = document.getElementById(id);
   const card = modal.querySelector('.modal-card');
   const origin = trigger?.getBoundingClientRect();
@@ -508,8 +521,9 @@ function showOriginDialog(id, trigger) {
   card.tabIndex = -1;
   card.focus({ preventScroll: true });
 
-  if (motionPreference.matches || !card.animate || !origin?.width) return;
-  dialog.flight = card.animate([dialogOriginFrame(card, origin), { transform: 'none', opacity: 1 }], {
+  if (motionPreference.matches || !card.animate) return;
+  const start = origin?.width ? dialogOriginFrame(card, origin) : { opacity: 0, transform: 'scale(0.98)' };
+  dialog.flight = card.animate([start, { transform: 'none', opacity: 1 }], {
     duration: 380, easing: logoFlightEasing
   });
   dialog.scrim = modal.animate([{ backgroundColor: 'transparent' }, { backgroundColor: 'var(--modal-scrim)' }], {
@@ -544,8 +558,9 @@ async function returnOriginDialog(dialog, message, type = 'success') {
   const anchor = findDialogOrigin(dialog.key)?.getBoundingClientRect();
   const origin = anchor?.width ? anchor : dialog.origin;
 
-  if (!motionPreference.matches && origin?.width && dialog.card.animate) {
-    dialog.flight = dialog.card.animate([start, dialogOriginFrame(dialog.card, origin)], {
+  if (!motionPreference.matches && dialog.card.animate) {
+    const end = origin?.width ? dialogOriginFrame(dialog.card, origin) : { opacity: 0, transform: 'scale(0.98)' };
+    dialog.flight = dialog.card.animate([start, end], {
       duration: 350, easing: logoFlightEasing, fill: 'forwards'
     });
     dialog.scrim = dialog.modal.animate([{ backgroundColor }, { backgroundColor: 'transparent' }], {
@@ -578,8 +593,7 @@ function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = 
   $('#asset-notes').value = asset ? asset.notes || '' : '';
   $('#asset-lat').value = Number(lat).toFixed(6);
   $('#asset-lng').value = Number(lng).toFixed(6);
-  if (asset) showOriginDialog('modal-asset', trigger);
-  else $('#modal-asset').classList.remove('hidden');
+  showOriginDialog('modal-asset', trigger);
 }
 
 window.openAssetEdit = (id, trigger) => {
@@ -678,7 +692,7 @@ function collectResolveMaterials() {
   return { materials_used: labels.join(', '), materials_detail: JSON.stringify(detail) };
 }
 
-window.openResolveModal = (id, cid) => {
+window.openResolveModal = (id, cid, trigger) => {
   $('#resolve-ticket-id').value = id || '';
   $('#resolve-ticket-cid').value = cid || '';
   const ticket = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
@@ -691,7 +705,8 @@ window.openResolveModal = (id, cid) => {
   $('#resolve-photo-label').textContent = 'Toque para tirar ou escolher uma foto';
   $('#resolve-photo').closest('.photo-drop').classList.remove('has-file');
   state.compressedPhoto = '';
-  $('#modal-resolve').classList.remove('hidden');
+  $('#resolve-error').classList.add('hidden');
+  showOriginDialog('modal-resolve', trigger);
 };
 
 window.openReportEditModal = (id, trigger) => {
@@ -729,15 +744,16 @@ $('#form-report-edit').addEventListener('submit', guardSubmit('form-report-edit'
   }
 }));
 
-window.openRejectModal = (id) => {
+window.openRejectModal = (id, trigger) => {
   $('#reject-ticket-id').value = id;
   $('#reject-type').value = '';
   $('#reject-text').value = '';
   $('#reject-error').classList.add('hidden');
-  $('#modal-reject').classList.remove('hidden');
+  showOriginDialog('modal-reject', trigger);
 };
 
 $('#form-reject').addEventListener('submit', guardSubmit('form-reject', 'button[type="submit"]', async (e) => {
+  const dialog = originDialog;
   const id = $('#reject-ticket-id').value;
   const reason_type = $('#reject-type').value;
   const reason_text = $('#reject-text').value.trim();
@@ -756,8 +772,7 @@ $('#form-reject').addEventListener('submit', guardSubmit('form-reject', 'button[
 
   try {
     await api(`/api/tickets/${id}/reject`, { method: 'PATCH', body: JSON.stringify({ reason_type, reason_text }) });
-    $('#modal-reject').classList.add('hidden');
-    showToast('Chamado recusado e devolvido para a fila.', 'warning');
+    await returnOriginDialog(dialog, `Chamado #${id} recusado e devolvido para a fila.`, 'warning');
     await loadData();
   } catch (err) {
     $('#reject-error').textContent = err.message;
@@ -788,6 +803,7 @@ window.startTicket = async (id, cid) => {
 };
 
 async function startTicketInner(id, cid) {
+  const token = state.token;
   // ATUALIZAÇÃO OTIMISTA: o atraso que existia era o "await getGPS()" travando a tela
   // por até 6s antes de qualquer coisa acontecer. Agora a tela muda PRIMEIRO (instantâneo,
   // é só re-render local), e o GPS + o envio pro servidor rodam depois, em segundo plano.
@@ -799,6 +815,7 @@ async function startTicketInner(id, cid) {
   renderAll();
 
   const gps = await getGPS();
+  if (state.token !== token) return;
   const payload = {
     id: id || undefined,
     client_id: cid || undefined,
@@ -811,9 +828,15 @@ async function startTicketInner(id, cid) {
     try {
       await api(`/api/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
       await loadData();
+      showToast(`Atendimento iniciado no chamado #${id}.`, 'success');
       return;
-    } catch {
-      showToast('Sem conexão — o aceite foi salvo no aparelho e sincroniza depois.', 'warning');
+    } catch (err) {
+      if (state.token !== token) return;
+      if (err.status) {
+        await loadData();
+        showToast(err.message, 'error');
+        return;
+      }
     }
   }
 
@@ -821,6 +844,7 @@ async function startTicketInner(id, cid) {
   if (target) Object.assign(target, payload);
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
+  showToast('Atendimento iniciado neste aparelho. Aguarda sincronização.', 'warning');
 }
 
 // TEMPO REAL: conexão SSE (Server-Sent Events) com o servidor. Quando qualquer pessoa
@@ -1084,8 +1108,10 @@ tabs.addEventListener('keydown', (event) => {
 
 $$('.pill').forEach((pill) => {
   pill.addEventListener('click', () => {
-    $$('.pill').forEach((p) => p.classList.remove('active'));
-    pill.classList.add('active');
+    $$('.pill').forEach((p) => {
+      p.classList.toggle('active', p === pill);
+      p.setAttribute('aria-pressed', String(p === pill));
+    });
     state.filter = pill.dataset.filter;
     renderTickets();
   });
@@ -1128,16 +1154,43 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-$('#btn-new-asset').addEventListener('click', () => openAssetModal());
-$('#btn-add-pin-gps').addEventListener('click', async () => {
-  const gps = await getGPS();
-  openAssetModal(gps ? gps.lat : QUARAI_COORDS[0], gps ? gps.lng : QUARAI_COORDS[1]);
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button, .leaflet-control-zoom a');
+  if (!button || button.matches(':disabled, .leaflet-disabled') || motionPreference.matches) return;
+  button.animate?.([{ scale: 0.96 }, { scale: 1 }], { duration: 160, easing: 'ease-out' });
+}, { capture: true });
+
+$('#btn-new-asset').addEventListener('click', (event) => {
+  openAssetModal(undefined, undefined, null, event.currentTarget);
 });
-$('#btn-asset-gps').addEventListener('click', async () => {
-  const gps = await getGPS();
-  if (gps) {
+$('#btn-add-pin-gps').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const gps = await getGPS();
+    if (!button.getClientRects().length || !isManager() || originDialog) return;
+    openAssetModal(gps?.lat, gps?.lng, null, button);
+    if (!gps) showToast('GPS indisponível. Confira as coordenadas antes de salvar.', 'warning');
+  } finally {
+    button.disabled = false;
+  }
+});
+$('#btn-asset-gps').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const dialog = originDialog;
+  button.disabled = true;
+  try {
+    const gps = await getGPS();
+    if (originDialog !== dialog || dialog?.closing) return;
+    if (!gps) {
+      showToast('Não foi possível obter a localização.', 'warning');
+      return;
+    }
     $('#asset-lat').value = gps.lat.toFixed(6);
     $('#asset-lng').value = gps.lng.toFixed(6);
+    showToast('Coordenadas atualizadas pelo GPS.', 'success');
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -1145,6 +1198,7 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
   const dialog = originDialog;
   const editingCid = $('#asset-edit-cid').value;
   const editingId = $('#asset-edit-id').value;
+  const editing = Boolean(editingId || editingCid);
   // Editar reusa o MESMO client_id — o upsert do servidor já sabe atualizar em vez de
   // criar um ponto novo quando o client_id já existe (é a mesma trava anti-duplicidade
   // usada pros chamados).
@@ -1163,18 +1217,12 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
   };
 
   $('#asset-error').classList.add('hidden');
-  if (!dialog) {
-    $('#modal-asset').classList.add('hidden');
-    e.target.reset();
-  }
 
   if (navigator.onLine) {
     try {
       await api('/api/assets', { method: 'POST', body: JSON.stringify(payload) });
-      if (dialog) {
-        await returnOriginDialog(dialog, `Ponto ${payload.code} atualizado (${payload.name}).`);
-        e.target.reset();
-      }
+      await returnOriginDialog(dialog, `Ponto ${payload.code} ${editing ? 'atualizado' : 'cadastrado'} (${payload.name}).`);
+      e.target.reset();
       await loadData();
       return;
     } catch (err) {
@@ -1188,17 +1236,15 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
   }
 
   OfflineSync.enqueue('asset', payload);
-  if (editingId || editingCid) {
+  if (editing) {
     const existing = state.assets.find((a) => String(a.id) === editingId || (editingCid && a.client_id === editingCid));
     if (existing) Object.assign(existing, payload);
   } else {
     state.assets.unshift(payload);
   }
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
-  if (dialog) {
-    await returnOriginDialog(dialog, `Ponto ${payload.code} salvo neste aparelho. A edição aguarda sincronização.`, 'warning');
-    e.target.reset();
-  }
+  await returnOriginDialog(dialog, `Ponto ${payload.code} salvo neste aparelho. Aguarda sincronização.`, 'warning');
+  e.target.reset();
   renderAll();
 }));
 
@@ -1276,6 +1322,7 @@ $('#resolve-photo').addEventListener('change', async (e) => {
 });
 
 $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'button[type="submit"]', async (e) => {
+  const dialog = originDialog;
   const id = $('#resolve-ticket-id').value;
   const cid = $('#resolve-ticket-cid').value;
   const { materials_used, materials_detail } = collectResolveMaterials();
@@ -1290,17 +1337,25 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
     photo_after: state.compressedPhoto || undefined
   };
 
-  $('#modal-resolve').classList.add('hidden');
+  $('#resolve-error').classList.add('hidden');
 
   if (navigator.onLine && id) {
     try {
       const result = await api(`/api/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      await returnOriginDialog(dialog, `Chamado #${id} concluído.`);
       if (result.stock_warnings && result.stock_warnings.length) {
         result.stock_warnings.forEach((w) => showToast(w, 'warning', 8000));
       }
       await loadData();
       return;
-    } catch {}
+    } catch (err) {
+      if (originDialog !== dialog) return;
+      if (err.status) {
+        $('#resolve-error').textContent = err.message;
+        $('#resolve-error').classList.remove('hidden');
+        return;
+      }
+    }
   }
 
   OfflineSync.enqueue('ticket', payload);
@@ -1309,6 +1364,7 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
     Object.assign(target, payload, { completed_at: new Date().toISOString() });
   }
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
+  await returnOriginDialog(dialog, 'Conclusão salva neste aparelho. Aguarda sincronização.', 'warning');
   renderAll();
 }));
 
@@ -1325,20 +1381,10 @@ window.openTecnicoModal = (id, trigger) => {
   $('#tecnico-active').checked = tech ? Boolean(tech.active) : true;
   $('#tecnico-active-wrap').classList.toggle('hidden', !tech);
   $('#modal-tecnico-title').textContent = tech ? 'Editar Técnico' : 'Novo Técnico';
-  if (tech) showOriginDialog('modal-tecnico', trigger);
-  else $('#modal-tecnico').classList.remove('hidden');
+  showOriginDialog('modal-tecnico', trigger);
 };
 
-window.toggleTecnicoActive = async (id, nextActive) => {
-  try {
-    await api(`/api/technicians/${id}`, { method: 'PATCH', body: JSON.stringify({ active: nextActive }) });
-    await loadData();
-  } catch (err) {
-    showToast(err.message, 'error');
-  }
-};
-
-$('#btn-new-tecnico').addEventListener('click', () => openTecnicoModal());
+$('#btn-new-tecnico').addEventListener('click', (event) => openTecnicoModal(null, event.currentTarget));
 
 $('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'button[type="submit"]', async (e) => {
   const dialog = originDialog;
@@ -1357,7 +1403,7 @@ $('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'butto
     } else {
       if (!password) throw new Error('Defina uma senha para o novo técnico');
       await api('/api/technicians', { method: 'POST', body: JSON.stringify({ name, username, password }) });
-      $('#modal-tecnico').classList.add('hidden');
+      await returnOriginDialog(dialog, `Técnico ${name} cadastrado.`);
     }
     await loadData();
   } catch (err) {
@@ -1377,20 +1423,51 @@ window.openMaterialModal = (id, trigger) => {
   $('#material-active').checked = mat ? mat.active !== false : true;
   $('#material-active-wrap').classList.toggle('hidden', !mat);
   $('#modal-material-title').textContent = mat ? 'Editar Material' : 'Novo Material';
-  if (mat) showOriginDialog('modal-material', trigger);
-  else $('#modal-material').classList.remove('hidden');
+  showOriginDialog('modal-material', trigger);
 };
 
-window.toggleMaterialActive = async (id, nextActive) => {
+window.openStatusDialog = (resource, id, trigger) => {
+  if (originDialog) return;
+  const tech = resource === 'technicians';
+  const item = (tech ? state.techsAdmin : state.materials).find((row) => row.id === id);
+  if (!item) return;
+  const active = item.active === false;
+  const label = active ? 'Reativar' : 'Desativar';
+  const noun = tech ? 'técnico' : 'material';
+  const context = tech ? 'na atribuição de chamados' : 'na lista de materiais usados';
+  const button = $('#btn-confirm-status');
+  $('#modal-status-title').textContent = `${label} ${noun}`;
+  $('#status-item-name').textContent = item.name;
+  $('#status-detail').textContent = active ? `Voltará a aparecer ${context}.` : `Deixará de aparecer ${context}.`;
+  $('#status-error').classList.add('hidden');
+  button.textContent = label;
+  button.classList.toggle('btn-danger', !active);
+  button.classList.toggle('btn-positive', active);
+  showOriginDialog('modal-status', trigger);
+  originDialog.statusChange = { resource: tech ? 'technicians' : 'materials', id, active, name: item.name };
+};
+
+$('#form-status').addEventListener('submit', guardSubmit('form-status', 'button[type="submit"]', async () => {
+  const dialog = originDialog;
+  if (!dialog?.statusChange) return;
+  const { resource, id, active, name } = dialog.statusChange;
+  $('#status-error').classList.add('hidden');
+  if (!navigator.onLine) {
+    $('#status-error').textContent = 'Conecte-se à internet e tente novamente.';
+    $('#status-error').classList.remove('hidden');
+    return;
+  }
   try {
-    await api(`/api/materials/${id}`, { method: 'PATCH', body: JSON.stringify({ active: nextActive }) });
+    await api(`/api/${resource}/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) });
+    await returnOriginDialog(dialog, `${name} ${active ? 'reativado' : 'desativado'}.`);
     await loadData();
   } catch (err) {
-    showToast(err.message, 'error');
+    $('#status-error').textContent = err.status ? err.message : 'Não foi possível conectar ao servidor. Tente novamente.';
+    $('#status-error').classList.remove('hidden');
   }
-};
+}));
 
-$('#btn-new-material').addEventListener('click', () => openMaterialModal());
+$('#btn-new-material').addEventListener('click', (event) => openMaterialModal(null, event.currentTarget));
 
 $('#form-material').addEventListener('submit', guardSubmit('form-material', 'button[type="submit"]', async (e) => {
   const dialog = originDialog;
@@ -1410,7 +1487,7 @@ $('#form-material').addEventListener('submit', guardSubmit('form-material', 'but
       await returnOriginDialog(dialog, `Material ${name} atualizado.`);
     } else {
       await api('/api/materials', { method: 'POST', body: JSON.stringify({ name, unit, stock_quantity }) });
-      $('#modal-material').classList.add('hidden');
+      await returnOriginDialog(dialog, `Material ${name} cadastrado.`);
     }
     await loadData();
   } catch (err) {
@@ -1430,6 +1507,8 @@ $('#btn-sync').addEventListener('click', async () => {
   $('#btn-sync').disabled = true;
   try {
     await loadData();
+    if (OfflineSync.getQueue().length) showToast('Ainda há alterações aguardando sincronização.', 'warning');
+    else showToast('Alterações sincronizadas.', 'success');
   } finally {
     formSubmitting.delete('sync');
     $('#btn-sync').disabled = false;

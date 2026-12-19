@@ -99,7 +99,7 @@
             <span><i class="dot dot-casa"></i> Casa Pop.</span>
             <span><i class="dot dot-tech"></i> Técnico Ativo</span>
           </div>
-          <button id="btn-add-pin-gps" class="btn btn-primary btn-sm manager-only">+ Mapear Meu Local (GPS)</button>
+          <button type="button" id="btn-add-pin-gps" class="btn btn-primary btn-sm manager-only" data-dialog-origin="mapear-gps">+ Mapear Meu Local (GPS)</button>
         </div>
         <div id="map" class="map-box"></div>
         <p class="map-tip manager-only">Dica: toque em qualquer ponto do mapa para cadastrar um poste, prédio ou casa.</p>
@@ -109,10 +109,10 @@
       <section id="tab-chamados" class="tab-panel" role="tabpanel" aria-labelledby="aba-chamados">
         <div class="panel-header">
           <div class="filter-pills">
-            <button class="pill active" data-filter="todos">Todos</button>
-            <button class="pill" data-filter="aberto">Abertos</button>
-            <button class="pill" data-filter="em_andamento">Em Andamento</button>
-            <button class="pill" data-filter="concluido">Concluídos</button>
+            <button type="button" class="pill active" data-filter="todos" aria-pressed="true">Todos</button>
+            <button type="button" class="pill" data-filter="aberto" aria-pressed="false">Abertos</button>
+            <button type="button" class="pill" data-filter="em_andamento" aria-pressed="false">Em Andamento</button>
+            <button type="button" class="pill" data-filter="concluido" aria-pressed="false">Concluídos</button>
           </div>
           <button type="button" id="btn-new-ticket" class="btn btn-primary btn-sm manager-only" data-dialog-origin="novo-chamado">+ Novo Chamado</button>
         </div>
@@ -123,7 +123,7 @@
       <section id="tab-ativos" class="tab-panel" role="tabpanel" aria-labelledby="aba-ativos">
         <div class="panel-header">
           <input type="search" id="asset-search" class="search-input" placeholder="Buscar código, rua ou bairro..." />
-          <button id="btn-new-asset" class="btn btn-primary btn-sm manager-only">+ Novo Ponto</button>
+          <button type="button" id="btn-new-asset" class="btn btn-primary btn-sm manager-only" data-dialog-origin="novo-ponto">+ Novo Ponto</button>
         </div>
         <div id="assets-list" class="cards-grid"></div>
       </section>
@@ -159,7 +159,7 @@
       <section id="tab-equipe" class="tab-panel" role="tabpanel" aria-labelledby="aba-equipe">
         <div class="panel-header">
           <h3 class="panel-title">Técnicos</h3>
-          <button id="btn-new-tecnico" class="btn btn-primary btn-sm">+ Novo Técnico</button>
+          <button type="button" id="btn-new-tecnico" class="btn btn-primary btn-sm" data-dialog-origin="novo-tecnico">+ Novo Técnico</button>
         </div>
         <div id="tecnicos-list" class="cards-grid"></div>
       </section>
@@ -168,7 +168,7 @@
       <section id="tab-materiais" class="tab-panel" role="tabpanel" aria-labelledby="aba-materiais">
         <div class="panel-header">
           <h3 class="panel-title">Catálogo de Materiais</h3>
-          <button id="btn-new-material" class="btn btn-primary btn-sm">+ Novo Material</button>
+          <button type="button" id="btn-new-material" class="btn btn-primary btn-sm" data-dialog-origin="novo-material">+ Novo Material</button>
         </div>
         <div id="materiais-list" class="cards-grid"></div>
       </section>
@@ -323,11 +323,11 @@
   </div>
 
   <!-- MODAL: RESOLVER CHAMADO (TECNICO) -->
-  <div id="modal-resolve" class="modal hidden">
+  <div id="modal-resolve" class="modal hidden" role="dialog" aria-labelledby="modal-resolve-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Concluir Chamado <span id="resolve-ticket-number" class="ticket-number"></span></h3>
-        <button class="btn-close" data-close="modal-resolve">&times;</button>
+        <h3 id="modal-resolve-title">Concluir Chamado <span id="resolve-ticket-number" class="ticket-number"></span></h3>
+        <button type="button" class="btn-close" data-close="modal-resolve" aria-label="Fechar formulário">&times;</button>
       </div>
       <form id="form-resolve" class="form-stack">
         <input type="hidden" id="resolve-ticket-id" />
@@ -350,6 +350,7 @@
           </label>
         </div>
         <img id="resolve-preview" class="photo-preview hidden" alt="Prévia da foto" />
+        <p id="resolve-error" class="error-text hidden" role="alert"></p>
         <button type="submit" class="btn btn-primary btn-full">Finalizar e Anexar Foto</button>
       </form>
     </div>
@@ -397,11 +398,11 @@
   </div>
 
   <!-- MODAL: RECUSAR CHAMADO -->
-  <div id="modal-reject" class="modal hidden">
+  <div id="modal-reject" class="modal hidden" role="dialog" aria-labelledby="modal-reject-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Recusar Chamado</h3>
-        <button class="btn-close" data-close="modal-reject">&times;</button>
+        <h3 id="modal-reject-title">Recusar Chamado</h3>
+        <button type="button" class="btn-close" data-close="modal-reject" aria-label="Fechar formulário">&times;</button>
       </div>
       <form id="form-reject" class="form-stack">
         <input type="hidden" id="reject-ticket-id" />
@@ -420,8 +421,8 @@
           <span>Detalhe (obrigatório se "Outro motivo")</span>
           <textarea id="reject-text" rows="2" placeholder="Descreva o motivo..."></textarea>
         </label>
-        <p id="reject-error" class="error-text hidden"></p>
-        <button type="submit" class="btn btn-primary btn-full">Confirmar Recusa</button>
+        <p id="reject-error" class="error-text hidden" role="alert"></p>
+        <button type="submit" class="btn btn-danger btn-full">Confirmar Recusa</button>
       </form>
     </div>
   </div>
@@ -488,11 +489,29 @@
     </div>
   </div>
 
+  <div id="modal-status" class="modal hidden" role="dialog" aria-labelledby="modal-status-title" aria-describedby="status-detail">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-status-title"></h3>
+        <button type="button" class="btn-close" data-close="modal-status" aria-label="Fechar confirmação">&times;</button>
+      </div>
+      <form id="form-status" class="form-stack">
+        <strong id="status-item-name"></strong>
+        <p id="status-detail" class="card-meta"></p>
+        <p id="status-error" class="error-text hidden" role="alert"></p>
+        <div class="status-actions">
+          <button type="button" class="btn btn-ghost" data-close="modal-status">Cancelar</button>
+          <button type="submit" id="btn-confirm-status" class="btn"></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- LIGHTBOX: visualização ampliada de fotos (chamado/resolução) -->
   <div id="lightbox" class="lightbox hidden" onclick="closeLightbox()">
-    <button class="btn-close" onclick="event.stopPropagation(); closeLightbox()">&times;</button>
+    <button type="button" class="btn-close" aria-label="Fechar foto" onclick="event.stopPropagation(); closeLightbox()">&times;</button>
     <img id="lightbox-img" src="" alt="Foto ampliada" onclick="event.stopPropagation()" />
   </div>
 
