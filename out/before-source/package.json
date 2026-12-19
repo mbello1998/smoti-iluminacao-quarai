@@ -1,0 +1,17 @@
+{
+  "name": "smoti-iluminacao-quarai",
+  "version": "1.0.0",
+  "description": "Sistema de Iluminacao Publica e Servicos Eletricos - SMOTI Quarai/RS",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1"
+  }
+}

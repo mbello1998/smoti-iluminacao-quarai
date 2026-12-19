@@ -69,6 +69,88 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   }
 }
 
+/* SCROLLBARS — discretas, no tom da UI (em vez da barra branca padrão do navegador) */
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+*::-webkit-scrollbar { width: 9px; height: 9px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; border: 2px solid var(--surface); }
+*::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* FOTO — "dropzone" no lugar do <input type=file> cru */
+.field-block { display: flex; flex-direction: column; gap: 6px; }
+.field-label { font-size: 0.84rem; color: var(--muted); }
+.photo-drop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.photo-drop:hover { border-color: var(--primary); color: var(--text); }
+.photo-drop svg { width: 22px; height: 22px; flex-shrink: 0; opacity: 0.8; }
+.photo-drop.has-file { border-style: solid; border-color: var(--success); color: var(--success); background: var(--success-soft); }
+.photo-drop input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* TOASTS — substituem o alert() nativo do navegador */
+.toast-container {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  left: 16px;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  max-width: 380px;
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  font-size: 0.86rem;
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  animation: toast-in 0.2s ease;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+.toast.toast-success { border-left-color: var(--success); }
+.toast.toast-error { border-left-color: var(--danger); }
+.toast.toast-warning { border-left-color: var(--primary); }
+.toast-icon { flex-shrink: 0; margin-top: 1px; }
+.toast-close { background: none; border: none; color: var(--muted); cursor: pointer; margin-left: auto; font-size: 1rem; line-height: 1; padding: 0 2px; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 640px) {
+  .toast-container { left: 10px; right: 10px; top: 10px; align-items: stretch; }
+  .toast { max-width: none; }
+}
+
 /* LOGIN */
 .login-screen {
   min-height: 100vh;
@@ -549,12 +631,19 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   color: var(--primary);
   font-weight: 600;
 }
-.mat-item input {
+.mat-item input[type="checkbox"] {
   width: 14px;
   height: 14px;
   margin-right: 7px;
   padding: 0;
   accent-color: var(--primary);
+}
+.mat-item input.mat-qty {
+  width: 56px;
+  margin-left: 8px;
+  padding: 3px 6px;
+  font-size: 0.8rem;
+  border-radius: 6px;
 }
 .materials-tag {
   font-size: 0.8rem;
@@ -563,6 +652,16 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   border: 1px solid rgba(69, 199, 192, 0.3);
   border-radius: var(--radius-sm);
   padding: 6px 9px;
+}
+.materials-tag.reject-tag {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: rgba(242, 85, 95, 0.3);
+}
+.edited-tag {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-style: italic;
 }
 
 .autocomplete-wrap { position: relative; }

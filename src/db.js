@@ -109,8 +109,19 @@ async function initDb() {
         name TEXT UNIQUE NOT NULL,
         unit TEXT DEFAULT '',
         active BOOLEAN DEFAULT TRUE,
+        stock_quantity NUMERIC,
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
+      ALTER TABLE materials ADD COLUMN IF NOT EXISTS stock_quantity NUMERIC;
+
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS rejected_type TEXT DEFAULT '';
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS rejected_reason TEXT DEFAULT '';
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS rejected_by INTEGER REFERENCES users(id);
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS last_edited_by INTEGER REFERENCES users(id);
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS last_edited_name TEXT DEFAULT '';
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS last_edited_at TIMESTAMPTZ;
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS materials_detail TEXT DEFAULT '';
     `);
 
     const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM users');
@@ -322,10 +333,49 @@ async function listTickets() {
 // Aplica uma atualização a um chamado JÁ EXISTENTE (nunca cria linha nova).
 // Usada tanto pelo caminho "update por id" quanto pelo caminho "update por client_id
 // quando o INSERT por ON CONFLICT detecta que o chamado já existe".
+// Desconta do estoque do depósito os materiais informados ao concluir um chamado.
+// materialsDetailJson: string JSON tipo '[{"name":"Fio","qty":50},...]'.
+// Material sem stock_quantity definido = não rastreado (não desconta, não avisa).
+// Retorna lista de avisos (ex: estoque ficou negativo) para o front mostrar ao usuário.
+async function decrementStockForDetail(materialsDetailJson) {
+  if (!materialsDetailJson) return [];
+  let items;
+  try {
+    items = JSON.parse(materialsDetailJson);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(items) || !items.length) return [];
+  const warnings = [];
+  for (const it of items) {
+    if (!it || !it.name) continue;
+    const qty = Number(it.qty);
+    if (!qty || qty <= 0) continue;
+    if (USE_PG) {
+      const res = await pool.query('SELECT id, name, stock_quantity FROM materials WHERE lower(name) = lower($1)', [it.name]);
+      const mat = res.rows[0];
+      if (!mat || mat.stock_quantity === null) continue;
+      const newQty = Number(mat.stock_quantity) - qty;
+      await pool.query('UPDATE materials SET stock_quantity = $1 WHERE id = $2', [newQty, mat.id]);
+      if (newQty < 0) warnings.push(`${mat.name}: estoque ficou negativo (${newQty} ${''}) — ajuste o depósito`);
+    } else {
+      const localDb = loadLocalDb();
+      const mat = localDb.materials.find((m) => m.name.toLowerCase() === it.name.toLowerCase());
+      if (!mat || mat.stock_quantity === null || mat.stock_quantity === undefined) continue;
+      const newQty = Number(mat.stock_quantity) - qty;
+      mat.stock_quantity = newQty;
+      saveLocalDb(localDb);
+      if (newQty < 0) warnings.push(`${mat.name}: estoque ficou negativo (${newQty}) — ajuste o depósito`);
+    }
+  }
+  return warnings;
+}
+
 async function applyTicketUpdate(existing, data, assetId, now) {
   const status = data.status || existing.status;
   const startedAt = status === 'em_andamento' && !existing.started_at ? now : existing.started_at;
   const completedAt = status === 'concluido' && !existing.completed_at ? now : existing.completed_at;
+  const justCompleted = status === 'concluido' && existing.status !== 'concluido';
   const { rows } = await pool.query(
     `UPDATE tickets SET
       title = COALESCE($1, title),
@@ -343,9 +393,10 @@ async function applyTicketUpdate(existing, data, assetId, now) {
       photo_after = COALESCE($13, photo_after),
       reported_by_type = COALESCE($14, reported_by_type),
       reported_by_name = COALESCE($15, reported_by_name),
-      lat = COALESCE($16, lat),
-      lng = COALESCE($17, lng)
-     WHERE id = $18 RETURNING *`,
+      materials_detail = COALESCE($16, materials_detail),
+      lat = COALESCE($17, lat),
+      lng = COALESCE($18, lng)
+     WHERE id = $19 RETURNING *`,
     [
       data.title ?? null,
       data.address ?? null,
@@ -362,6 +413,7 @@ async function applyTicketUpdate(existing, data, assetId, now) {
       data.photo_after ?? null,
       data.reported_by_type ?? null,
       data.reported_by_name ?? null,
+      data.materials_detail ?? null,
       data.lat ?? null,
       data.lng ?? null,
       existing.id
@@ -372,7 +424,11 @@ async function applyTicketUpdate(existing, data, assetId, now) {
   } else if (assetId && status === 'em_andamento') {
     await pool.query("UPDATE assets SET status = 'manutencao', updated_at = NOW() WHERE id = $1", [assetId]);
   }
-  return rows[0];
+  let stockWarnings = [];
+  if (justCompleted) {
+    stockWarnings = await decrementStockForDetail(data.materials_detail ?? existing.materials_detail);
+  }
+  return { ...rows[0], stock_warnings: stockWarnings };
 }
 
 async function upsertTicket(data, user) {
@@ -453,6 +509,7 @@ async function upsertTicket(data, user) {
 
   if (item) {
     const nextStatus = data.status || item.status;
+    const justCompleted = nextStatus === 'concluido' && item.status !== 'concluido';
     if (nextStatus === 'em_andamento' && !item.started_at) item.started_at = now;
     if (nextStatus === 'concluido' && !item.completed_at) item.completed_at = now;
     Object.assign(item, {
@@ -465,6 +522,7 @@ async function upsertTicket(data, user) {
       assigned_name: data.assigned_name !== undefined ? data.assigned_name : item.assigned_name,
       resolution_notes: data.resolution_notes ?? item.resolution_notes,
       materials_used: data.materials_used ?? item.materials_used,
+      materials_detail: data.materials_detail ?? item.materials_detail,
       photo_before: data.photo_before ?? item.photo_before,
       photo_after: data.photo_after ?? item.photo_after,
       reported_by_type: data.reported_by_type ?? item.reported_by_type,
@@ -476,6 +534,9 @@ async function upsertTicket(data, user) {
       asset.status = nextStatus === 'concluido' ? 'ativo' : nextStatus === 'em_andamento' ? 'manutencao' : 'defeito';
       asset.updated_at = now;
     }
+    saveLocalDb(db);
+    const stockWarnings = justCompleted ? await decrementStockForDetail(data.materials_detail ?? item.materials_detail) : [];
+    return { ...item, stock_warnings: stockWarnings };
   } else {
     item = {
       id: db.seq.tickets++,
@@ -499,6 +560,14 @@ async function upsertTicket(data, user) {
       photo_after: data.photo_after || '',
       reported_by_type: data.reported_by_type || 'populacao',
       reported_by_name: data.reported_by_name || '',
+      materials_detail: '',
+      rejected_type: '',
+      rejected_reason: '',
+      rejected_by: null,
+      rejected_at: null,
+      last_edited_by: null,
+      last_edited_name: '',
+      last_edited_at: null,
       lat: data.lat || null,
       lng: data.lng || null
     };
@@ -592,12 +661,13 @@ async function listMaterials() {
   return [...db.materials].sort((a, b) => (a.active === b.active ? a.name.localeCompare(b.name) : a.active ? -1 : 1));
 }
 
-async function createMaterial({ name, unit }) {
+async function createMaterial({ name, unit, stock_quantity }) {
+  const stock = stock_quantity === undefined || stock_quantity === null || stock_quantity === '' ? null : Number(stock_quantity);
   if (USE_PG) {
     const { rows } = await pool.query(
-      `INSERT INTO materials (name, unit) VALUES ($1,$2)
+      `INSERT INTO materials (name, unit, stock_quantity) VALUES ($1,$2,$3)
        ON CONFLICT (name) DO UPDATE SET active = TRUE RETURNING *`,
-      [name, unit || '']
+      [name, unit || '', stock]
     );
     return rows[0];
   }
@@ -606,8 +676,9 @@ async function createMaterial({ name, unit }) {
   if (item) {
     item.active = true;
     if (unit !== undefined) item.unit = unit;
+    if (stock !== null) item.stock_quantity = stock;
   } else {
-    item = { id: db.seq.materials++, name, unit: unit || '', active: true, created_at: new Date().toISOString() };
+    item = { id: db.seq.materials++, name, unit: unit || '', active: true, stock_quantity: stock, created_at: new Date().toISOString() };
     db.materials.push(item);
   }
   saveLocalDb(db);
@@ -622,6 +693,10 @@ async function updateMaterial(id, data) {
     if (data.name !== undefined) { sets.push(`name = $${i++}`); vals.push(data.name); }
     if (data.unit !== undefined) { sets.push(`unit = $${i++}`); vals.push(data.unit); }
     if (data.active !== undefined) { sets.push(`active = $${i++}`); vals.push(Boolean(data.active)); }
+    if (data.stock_quantity !== undefined) {
+      sets.push(`stock_quantity = $${i++}`);
+      vals.push(data.stock_quantity === null || data.stock_quantity === '' ? null : Number(data.stock_quantity));
+    }
     if (!sets.length) {
       const { rows } = await pool.query('SELECT * FROM materials WHERE id = $1', [id]);
       return rows[0];
@@ -636,6 +711,97 @@ async function updateMaterial(id, data) {
   if (data.name !== undefined) item.name = data.name;
   if (data.unit !== undefined) item.unit = data.unit;
   if (data.active !== undefined) item.active = Boolean(data.active);
+  if (data.stock_quantity !== undefined) {
+    item.stock_quantity = data.stock_quantity === null || data.stock_quantity === '' ? null : Number(data.stock_quantity);
+  }
+  saveLocalDb(db);
+  return item;
+}
+
+// Recusa de chamado: volta pro status "aberto", desatribui o técnico, e registra
+// motivo + quem recusou + quando. Guarda só a ÚLTIMA recusa (não um histórico completo
+// de N recusas) — limitação deliberada para manter o escopo administrável; se precisar
+// do histórico completo de todas as recusas, isso vira uma tabela própria depois.
+async function rejectTicket(id, { reason_type, reason_text }, user) {
+  const now = new Date().toISOString();
+  if (USE_PG) {
+    const { rows } = await pool.query(
+      `UPDATE tickets SET
+        status = 'aberto',
+        assigned_to = NULL,
+        assigned_name = '',
+        started_at = NULL,
+        rejected_type = $1,
+        rejected_reason = $2,
+        rejected_by = $3,
+        rejected_at = $4
+       WHERE id = $5 RETURNING *`,
+      [reason_type || 'outro', reason_text || '', user.id, now, id]
+    );
+    if (!rows[0]) throw new Error('Chamado não encontrado');
+    return rows[0];
+  }
+  const db = loadLocalDb();
+  const item = db.tickets.find((t) => t.id === Number(id));
+  if (!item) throw new Error('Chamado não encontrado');
+  Object.assign(item, {
+    status: 'aberto',
+    assigned_to: null,
+    assigned_name: '',
+    started_at: null,
+    rejected_type: reason_type || 'outro',
+    rejected_reason: reason_text || '',
+    rejected_by: user.id,
+    rejected_at: now
+  });
+  saveLocalDb(db);
+  return item;
+}
+
+// Edição administrativa de um chamado (usada na aba Relatório). Diferente do fluxo normal
+// de abrir/aceitar/concluir: aqui é um gestor corrigindo dados já registrados, por isso
+// GRAVAMOS quem editou e quando — é o rastro de auditoria pedido.
+async function editTicketFields(id, data, user) {
+  if (USE_PG) {
+    const { rows } = await pool.query(
+      `UPDATE tickets SET
+        title = COALESCE($1, title),
+        description = COALESCE($2, description),
+        priority = COALESCE($3, priority),
+        resolution_notes = COALESCE($4, resolution_notes),
+        materials_used = COALESCE($5, materials_used),
+        last_edited_by = $6,
+        last_edited_name = $7,
+        last_edited_at = $8
+       WHERE id = $9 RETURNING *`,
+      [
+        data.title ?? null,
+        data.description ?? null,
+        data.priority ?? null,
+        data.resolution_notes ?? null,
+        data.materials_used ?? null,
+        user.id,
+        user.name,
+        new Date().toISOString(),
+        id
+      ]
+    );
+    if (!rows[0]) throw new Error('Chamado não encontrado');
+    return rows[0];
+  }
+  const db = loadLocalDb();
+  const item = db.tickets.find((t) => t.id === Number(id));
+  if (!item) throw new Error('Chamado não encontrado');
+  Object.assign(item, {
+    title: data.title ?? item.title,
+    description: data.description ?? item.description,
+    priority: data.priority ?? item.priority,
+    resolution_notes: data.resolution_notes ?? item.resolution_notes,
+    materials_used: data.materials_used ?? item.materials_used,
+    last_edited_by: user.id,
+    last_edited_name: user.name,
+    last_edited_at: new Date().toISOString()
+  });
   saveLocalDb(db);
   return item;
 }
@@ -653,5 +819,7 @@ module.exports = {
   updateTechnician,
   listMaterials,
   createMaterial,
-  updateMaterial
+  updateMaterial,
+  rejectTicket,
+  editTicketFields
 };

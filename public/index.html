@@ -147,6 +147,7 @@
                 <th>Resolvido em</th>
                 <th>Foto Chamado</th>
                 <th>Foto Resolução</th>
+                <th>Ações</th>
               </tr>
             </thead>
             <tbody id="report-tbody"></tbody>
@@ -178,10 +179,12 @@
   <div id="modal-asset" class="modal hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>Cadastrar Ponto no Mapa</h3>
+        <h3 id="modal-asset-title">Cadastrar Ponto no Mapa</h3>
         <button class="btn-close" data-close="modal-asset">&times;</button>
       </div>
       <form id="form-asset" class="form-stack">
+        <input type="hidden" id="asset-edit-cid" />
+        <input type="hidden" id="asset-edit-id" />
         <label>
           <span>Tipo de Local</span>
           <select id="asset-type" required>
@@ -233,7 +236,7 @@
           <span>Observações</span>
           <textarea id="asset-notes" rows="2" placeholder="Lâmpada LED 100W, quadro trifásico..."></textarea>
         </label>
-        <button type="submit" class="btn btn-primary btn-full">Salvar Ponto</button>
+        <button type="submit" id="btn-save-asset" class="btn btn-primary btn-full">Salvar Ponto</button>
       </form>
     </div>
   </div>
@@ -303,10 +306,14 @@
             <input type="text" id="ticket-reported-name" placeholder="Ex: Fulano de Tal" />
           </label>
         </div>
-        <label>
-          <span>Foto do problema (opcional)</span>
-          <input type="file" id="ticket-photo" accept="image/*" capture="environment" />
-        </label>
+        <div class="field-block">
+          <span class="field-label">Foto do problema (opcional)</span>
+          <label class="photo-drop" for="ticket-photo">
+            <input type="file" id="ticket-photo" accept="image/*" capture="environment" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span id="ticket-photo-label">Toque para tirar ou escolher uma foto</span>
+          </label>
+        </div>
         <img id="ticket-photo-preview" class="photo-preview hidden" alt="Prévia da foto do chamado" />
         <button type="submit" class="btn btn-primary btn-full">Registrar Chamado</button>
       </form>
@@ -332,12 +339,87 @@
           <div class="materials-grid" id="materials-grid"></div>
           <input type="text" id="resolve-materials-extra" placeholder="Outros materiais (ex: 2m cabo 6mm, disjuntor 20A)..." />
         </div>
-        <label>
-          <span>Foto do local consertado</span>
-          <input type="file" id="resolve-photo" accept="image/*" capture="environment" />
-        </label>
+        <div class="field-block">
+          <span class="field-label">Foto do local consertado</span>
+          <label class="photo-drop" for="resolve-photo">
+            <input type="file" id="resolve-photo" accept="image/*" capture="environment" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span id="resolve-photo-label">Toque para tirar ou escolher uma foto</span>
+          </label>
+        </div>
         <img id="resolve-preview" class="photo-preview hidden" alt="Prévia da foto" />
         <button type="submit" class="btn btn-primary btn-full">Finalizar e Anexar Foto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: EDITAR CHAMADO (RELATORIO, SO GESTOR) -->
+  <div id="modal-report-edit" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Editar Chamado <span id="report-edit-number" class="ticket-number"></span></h3>
+        <button class="btn-close" data-close="modal-report-edit">&times;</button>
+      </div>
+      <form id="form-report-edit" class="form-stack">
+        <input type="hidden" id="report-edit-id" />
+        <label>
+          <span>Título</span>
+          <input type="text" id="report-edit-title" required />
+        </label>
+        <label>
+          <span>Descrição</span>
+          <textarea id="report-edit-desc" rows="2"></textarea>
+        </label>
+        <label>
+          <span>Prioridade</span>
+          <select id="report-edit-priority">
+            <option value="baixa">Baixa</option>
+            <option value="media">Média</option>
+            <option value="alta">Alta</option>
+            <option value="urgente">Urgente</option>
+          </select>
+        </label>
+        <label>
+          <span>Notas de resolução</span>
+          <textarea id="report-edit-resolution" rows="2"></textarea>
+        </label>
+        <label>
+          <span>Materiais usados (texto)</span>
+          <input type="text" id="report-edit-materials" />
+        </label>
+        <p class="card-meta">Essa edição fica registrada: mostra seu nome e o horário no relatório.</p>
+        <p id="report-edit-error" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Salvar Edição</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RECUSAR CHAMADO -->
+  <div id="modal-reject" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Recusar Chamado</h3>
+        <button class="btn-close" data-close="modal-reject">&times;</button>
+      </div>
+      <form id="form-reject" class="form-stack">
+        <input type="hidden" id="reject-ticket-id" />
+        <label>
+          <span>Motivo da recusa</span>
+          <select id="reject-type" required>
+            <option value="">Selecione...</option>
+            <option value="sem_material">Sem material disponível</option>
+            <option value="endereco_incorreto">Endereço incorreto / não localizado</option>
+            <option value="fora_da_area">Fora da área de atuação</option>
+            <option value="duplicado">Chamado duplicado</option>
+            <option value="outro">Outro motivo</option>
+          </select>
+        </label>
+        <label>
+          <span>Detalhe (obrigatório se "Outro motivo")</span>
+          <textarea id="reject-text" rows="2" placeholder="Descreva o motivo..."></textarea>
+        </label>
+        <p id="reject-error" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Confirmar Recusa</button>
       </form>
     </div>
   </div>
@@ -385,10 +467,16 @@
           <span>Nome do Material</span>
           <input type="text" id="material-name" placeholder="Ex: Lâmpada LED 150W" required />
         </label>
-        <label>
-          <span>Unidade (opcional)</span>
-          <input type="text" id="material-unit" placeholder="Ex: un, m, kg" />
-        </label>
+        <div class="row-2">
+          <label>
+            <span>Unidade (opcional)</span>
+            <input type="text" id="material-unit" placeholder="Ex: un, m, kg" />
+          </label>
+          <label>
+            <span>Estoque atual (deixe em branco p/ não controlar)</span>
+            <input type="number" step="any" id="material-stock" placeholder="Ex: 2000" />
+          </label>
+        </div>
         <label class="mat-item" id="material-active-wrap">
           <input type="checkbox" id="material-active" checked /> Ativo (aparece na lista de materiais usados)
         </label>
@@ -397,6 +485,8 @@
       </form>
     </div>
   </div>
+
+  <div id="toast-container" class="toast-container"></div>
 
   <!-- LIGHTBOX: visualização ampliada de fotos (chamado/resolução) -->
   <div id="lightbox" class="lightbox hidden" onclick="closeLightbox()">

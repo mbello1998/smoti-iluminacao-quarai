@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>SMOTI Quaraí — Iluminação Pública e Elétrica</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- LOGIN SCREEN -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="brand-badge">
+        <img src="/icons/icon.svg" alt="SMOTI" width="44" height="44" />
+        <div>
+          <h1>SMOTI Quaraí/RS</h1>
+          <p>Setor de Iluminação Pública e Elétrica</p>
+        </div>
+      </div>
+      <form id="login-form" class="form-stack">
+        <label>
+          <span>Usuário</span>
+          <input type="text" id="login-user" placeholder="chefe, adjunto ou tecnico1" required autocomplete="username" />
+        </label>
+        <label>
+          <span>Senha</span>
+          <input type="password" id="login-pass" placeholder="••••••" required autocomplete="current-password" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Entrar no Sistema</button>
+        <p id="login-error" class="error-text hidden"></p>
+      </form>
+      <div class="login-hint">
+        <strong>Acessos padrão:</strong> <code>chefe</code>, <code>adjunto</code>, <code>tecnico1</code>, <code>tecnico2</code> (senha: <code>smoti2026</code>)
+      </div>
+    </div>
+  </section>
+
+  <!-- APP SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <img src="/icons/icon.svg" alt="SMOTI" width="32" height="32" />
+        <div>
+          <strong>SMOTI Quaraí</strong>
+          <span id="user-badge" class="role-pill">Chefe</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="net-status" class="net-pill online">Online</span>
+        <button id="btn-sync" class="btn btn-ghost btn-sm hidden" title="Sincronizar pendências">
+          Sincronizar (<span id="sync-count">0</span>)
+        </button>
+        <button id="btn-logout" class="btn btn-ghost btn-sm">Sair</button>
+      </div>
+    </header>
+
+    <section class="kpi-strip" id="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-label">Em Andamento</span>
+        <strong class="kpi-value text-amber" id="kpi-andamento">0</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Abertos</span>
+        <strong class="kpi-value text-red" id="kpi-abertos">0</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Feitos Hoje</span>
+        <strong class="kpi-value text-green" id="kpi-hoje">0</strong>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Feitos no Mês</span>
+        <strong class="kpi-value text-blue" id="kpi-mes">0</strong>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3z"/><path d="M9 7v13M15 4v13"/></svg><span class="tab-label">Mapa</span></button>
+      <button class="tab" data-tab="chamados"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="tab-label">Chamados</span></button>
+      <button class="tab" data-tab="ativos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="tab-label">Mapeamento</span></button>
+      <button class="tab manager-only" data-tab="relatorio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg><span class="tab-label">Relatório</span></button>
+      <button class="tab manager-only" data-tab="equipe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg><span class="tab-label">Equipe</span></button>
+      <button class="tab manager-only" data-tab="materiais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg><span class="tab-label">Materiais</span></button>
+    </nav>
+
+    <main class="main-content">
+      <!-- TAB: MAPA -->
+      <section id="tab-mapa" class="tab-panel active">
+        <div class="map-toolbar">
+          <div class="legend">
+            <span><i class="dot dot-poste"></i> Poste</span>
+            <span><i class="dot dot-predio"></i> Prédio Pref.</span>
+            <span><i class="dot dot-casa"></i> Casa Pop.</span>
+            <span><i class="dot dot-tech"></i> Técnico Ativo</span>
+          </div>
+          <button id="btn-add-pin-gps" class="btn btn-primary btn-sm manager-only">+ Mapear Meu Local (GPS)</button>
+        </div>
+        <div id="map" class="map-box"></div>
+        <p class="map-tip manager-only">Dica: toque em qualquer ponto do mapa para cadastrar um poste, prédio ou casa.</p>
+      </section>
+
+      <!-- TAB: CHAMADOS -->
+      <section id="tab-chamados" class="tab-panel">
+        <div class="panel-header">
+          <div class="filter-pills">
+            <button class="pill active" data-filter="todos">Todos</button>
+            <button class="pill" data-filter="aberto">Abertos</button>
+            <button class="pill" data-filter="em_andamento">Em Andamento</button>
+            <button class="pill" data-filter="concluido">Concluídos</button>
+          </div>
+          <button id="btn-new-ticket" class="btn btn-primary btn-sm manager-only">+ Novo Chamado</button>
+        </div>
+        <div id="tickets-list" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB: MAPEAMENTO -->
+      <section id="tab-ativos" class="tab-panel">
+        <div class="panel-header">
+          <input type="search" id="asset-search" class="search-input" placeholder="Buscar código, rua ou bairro..." />
+          <button id="btn-new-asset" class="btn btn-primary btn-sm manager-only">+ Novo Ponto</button>
+        </div>
+        <div id="assets-list" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB: RELATORIO (CORRELACAO SERVICO x MATERIAIS x TECNICO) -->
+      <section id="tab-relatorio" class="tab-panel">
+        <div class="panel-header">
+          <input type="search" id="report-search" class="search-input" placeholder="Buscar por nº do chamado, título, técnico ou local..." />
+        </div>
+        <div class="table-wrap">
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>Nº</th>
+                <th>Chamado</th>
+                <th>Local</th>
+                <th>Solicitado por</th>
+                <th>Técnico</th>
+                <th>Materiais Usados</th>
+                <th>Criado em</th>
+                <th>Resolvido em</th>
+                <th>Foto Chamado</th>
+                <th>Foto Resolução</th>
+              </tr>
+            </thead>
+            <tbody id="report-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB: EQUIPE (TECNICOS) -->
+      <section id="tab-equipe" class="tab-panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Técnicos</h3>
+          <button id="btn-new-tecnico" class="btn btn-primary btn-sm">+ Novo Técnico</button>
+        </div>
+        <div id="tecnicos-list" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB: MATERIAIS -->
+      <section id="tab-materiais" class="tab-panel">
+        <div class="panel-header">
+          <h3 class="panel-title">Catálogo de Materiais</h3>
+          <button id="btn-new-material" class="btn btn-primary btn-sm">+ Novo Material</button>
+        </div>
+        <div id="materiais-list" class="cards-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: NOVO PONTO (POSTE / PREDIO / CASA) -->
+  <div id="modal-asset" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Cadastrar Ponto no Mapa</h3>
+        <button class="btn-close" data-close="modal-asset">&times;</button>
+      </div>
+      <form id="form-asset" class="form-stack">
+        <label>
+          <span>Tipo de Local</span>
+          <select id="asset-type" required>
+            <option value="poste">Poste de Iluminação Pública</option>
+            <option value="predio_prefeitura">Prédio da Prefeitura</option>
+            <option value="casa_populacao">Casa da População</option>
+          </select>
+        </label>
+        <div class="row-2">
+          <label>
+            <span>Código / Nº</span>
+            <input type="text" id="asset-code" placeholder="Ex: P-104 ou PREF-02" required />
+          </label>
+          <label>
+            <span>Status</span>
+            <select id="asset-status">
+              <option value="ativo">Funcionando</option>
+              <option value="defeito">Com Defeito</option>
+              <option value="manutencao">Em Manutenção</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          <span>Nome / Referência</span>
+          <input type="text" id="asset-name" placeholder="Ex: Poste esquina Praça, Escola..." required />
+        </label>
+        <div class="row-2">
+          <label>
+            <span>Endereço</span>
+            <input type="text" id="asset-address" list="streets-datalist" placeholder="Rua / Av." autocomplete="off" />
+          </label>
+          <label>
+            <span>Bairro</span>
+            <input type="text" id="asset-neighborhood" placeholder="Centro, Promorar..." />
+          </label>
+        </div>
+        <div class="row-2">
+          <label>
+            <span>Latitude</span>
+            <input type="number" step="any" id="asset-lat" required />
+          </label>
+          <label>
+            <span>Longitude</span>
+            <input type="number" step="any" id="asset-lng" required />
+          </label>
+        </div>
+        <button type="button" id="btn-asset-gps" class="btn btn-ghost btn-sm">Usar meu GPS atual</button>
+        <label>
+          <span>Observações</span>
+          <textarea id="asset-notes" rows="2" placeholder="Lâmpada LED 100W, quadro trifásico..."></textarea>
+        </label>
+        <button type="submit" class="btn btn-primary btn-full">Salvar Ponto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: NOVO CHAMADO -->
+  <div id="modal-ticket" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Abrir Chamado</h3>
+        <button class="btn-close" data-close="modal-ticket">&times;</button>
+      </div>
+      <form id="form-ticket" class="form-stack">
+        <label>
+          <span>Local Mapeado (Poste / Prédio / Casa)</span>
+          <select id="ticket-asset" required></select>
+        </label>
+        <label>
+          <span>Título do Problema</span>
+          <input type="text" id="ticket-title" placeholder="Ex: Lâmpada queimada / Curto no quadro" required />
+        </label>
+        <div class="row-2">
+          <label class="autocomplete-wrap">
+            <span>Bairro</span>
+            <input type="text" id="ticket-neighborhood" placeholder="Ex: Centro, Promorar..." autocomplete="off" />
+            <div id="ticket-neighborhood-list" class="autocomplete-list hidden"></div>
+          </label>
+          <label class="autocomplete-wrap">
+            <span>Rua / Avenida</span>
+            <input type="text" id="ticket-street" placeholder="Digite a rua..." autocomplete="off" />
+            <div id="ticket-street-list" class="autocomplete-list hidden"></div>
+          </label>
+        </div>
+        <label class="autocomplete-wrap">
+          <span>Endereço Escrito / Nº / Referência</span>
+          <input type="text" id="ticket-address" placeholder="Ex: Nº 450, em frente ao mercado..." autocomplete="off" required />
+          <div id="ticket-address-list" class="autocomplete-list hidden"></div>
+        </label>
+        <div class="row-2">
+          <label>
+            <span>Prioridade</span>
+            <select id="ticket-priority">
+              <option value="baixa">Baixa</option>
+              <option value="media" selected>Média</option>
+              <option value="alta">Alta</option>
+              <option value="urgente">Urgente</option>
+            </select>
+          </label>
+          <label>
+            <span>Técnico Responsável</span>
+            <select id="ticket-tech"></select>
+          </label>
+        </div>
+        <label>
+          <span>Descrição</span>
+          <textarea id="ticket-desc" rows="2" placeholder="Detalhes do serviço..."></textarea>
+        </label>
+        <div class="row-2">
+          <label>
+            <span>Chamado feito por</span>
+            <select id="ticket-reported-type">
+              <option value="populacao" selected>População</option>
+              <option value="secretario">Secretário / Prefeitura</option>
+            </select>
+          </label>
+          <label>
+            <span>Nome de quem solicitou</span>
+            <input type="text" id="ticket-reported-name" placeholder="Ex: Fulano de Tal" />
+          </label>
+        </div>
+        <label>
+          <span>Foto do problema (opcional)</span>
+          <input type="file" id="ticket-photo" accept="image/*" capture="environment" />
+        </label>
+        <img id="ticket-photo-preview" class="photo-preview hidden" alt="Prévia da foto do chamado" />
+        <button type="submit" class="btn btn-primary btn-full">Registrar Chamado</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RESOLVER CHAMADO (TECNICO) -->
+  <div id="modal-resolve" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Concluir Chamado <span id="resolve-ticket-number" class="ticket-number"></span></h3>
+        <button class="btn-close" data-close="modal-resolve">&times;</button>
+      </div>
+      <form id="form-resolve" class="form-stack">
+        <input type="hidden" id="resolve-ticket-id" />
+        <input type="hidden" id="resolve-ticket-cid" />
+        <label>
+          <span>O que foi feito no conserto?</span>
+          <textarea id="resolve-notes" rows="2" placeholder="Ex: Troca de reator 400W e lâmpada vapor metálico" required></textarea>
+        </label>
+        <div class="materials-box">
+          <span class="materials-title">Materiais Usados</span>
+          <div class="materials-grid" id="materials-grid"></div>
+          <input type="text" id="resolve-materials-extra" placeholder="Outros materiais (ex: 2m cabo 6mm, disjuntor 20A)..." />
+        </div>
+        <label>
+          <span>Foto do local consertado</span>
+          <input type="file" id="resolve-photo" accept="image/*" capture="environment" />
+        </label>
+        <img id="resolve-preview" class="photo-preview hidden" alt="Prévia da foto" />
+        <button type="submit" class="btn btn-primary btn-full">Finalizar e Anexar Foto</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TECNICO (CRIAR/EDITAR) -->
+  <div id="modal-tecnico" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-tecnico-title">Novo Técnico</h3>
+        <button class="btn-close" data-close="modal-tecnico">&times;</button>
+      </div>
+      <form id="form-tecnico" class="form-stack">
+        <input type="hidden" id="tecnico-id" />
+        <label>
+          <span>Nome</span>
+          <input type="text" id="tecnico-name" placeholder="Nome completo" required />
+        </label>
+        <label>
+          <span>Usuário (login)</span>
+          <input type="text" id="tecnico-username" placeholder="ex: tecnico3" required />
+        </label>
+        <label>
+          <span id="tecnico-password-label">Senha</span>
+          <input type="text" id="tecnico-password" placeholder="Ex: smoti2026" />
+        </label>
+        <label class="mat-item" id="tecnico-active-wrap">
+          <input type="checkbox" id="tecnico-active" checked /> Ativo (pode ser atribuído a chamados)
+        </label>
+        <p id="tecnico-error" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Salvar Técnico</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: MATERIAL (CRIAR/EDITAR) -->
+  <div id="modal-material" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-material-title">Novo Material</h3>
+        <button class="btn-close" data-close="modal-material">&times;</button>
+      </div>
+      <form id="form-material" class="form-stack">
+        <input type="hidden" id="material-id" />
+        <label>
+          <span>Nome do Material</span>
+          <input type="text" id="material-name" placeholder="Ex: Lâmpada LED 150W" required />
+        </label>
+        <label>
+          <span>Unidade (opcional)</span>
+          <input type="text" id="material-unit" placeholder="Ex: un, m, kg" />
+        </label>
+        <label class="mat-item" id="material-active-wrap">
+          <input type="checkbox" id="material-active" checked /> Ativo (aparece na lista de materiais usados)
+        </label>
+        <p id="material-error" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">Salvar Material</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX: visualização ampliada de fotos (chamado/resolução) -->
+  <div id="lightbox" class="lightbox hidden" onclick="closeLightbox()">
+    <button class="btn-close" onclick="event.stopPropagation(); closeLightbox()">&times;</button>
+    <img id="lightbox-img" src="" alt="Foto ampliada" onclick="event.stopPropagation()" />
+  </div>
+
+  <datalist id="streets-datalist"></datalist>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/offline-sync.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

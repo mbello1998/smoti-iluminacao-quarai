@@ -13,6 +13,58 @@ app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
+// ===== TEMPO REAL (Server-Sent Events) =====
+// Clientes conectados (abas abertas) ficam numa conexão HTTP aberta recebendo eventos.
+// Quando qualquer mutação acontece (chamado criado/atualizado/recusado, ativo editado,
+// material alterado, equipe alterada), todo mundo conectado recebe um aviso e o
+// front dispara um recarregamento dos dados — sem precisar apertar F5.
+// LIMITAÇÃO conhecida: isso é em memória, de um único processo Node. Funciona perfeito
+// com 1 instância do servidor (como este projeto roda hoje). Se um dia o app escalar
+// para várias instâncias atrás de um load balancer, precisa trocar por um pub/sub
+// externo (Redis, por exemplo) — não dá pra saber disso sem o dado de como vai hospedar.
+const sseClients = new Set();
+function broadcast(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data || {})}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(msg);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+app.get('/api/events', (req, res) => {
+  // EventSource (API nativa do navegador) não permite mandar header Authorization,
+  // então o token vem por query string aqui — só nesta rota.
+  const token = req.query.token;
+  try {
+    jwt.verify(token, JWT_SECRET);
+  } catch {
+    return res.status(401).end();
+  }
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive'
+  });
+  res.flushHeaders();
+  res.write('retry: 3000\n\n');
+  sseClients.add(res);
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(keepAlive);
+      sseClients.delete(res);
+    }
+  }, 25000);
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseClients.delete(res);
+  });
+});
+
 function authMiddleware(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -72,6 +124,7 @@ app.get('/api/assets', authMiddleware, async (req, res) => {
 app.post('/api/assets', authMiddleware, requireManager, async (req, res) => {
   try {
     const asset = await db.upsertAsset(req.body, req.user.id);
+    broadcast('assets', { id: asset.id });
     res.json(asset);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -93,6 +146,7 @@ app.post('/api/technicians', authMiddleware, requireManager, async (req, res) =>
       return res.status(400).json({ error: 'Nome, usuário e senha são obrigatórios' });
     }
     const tech = await db.createTechnician({ name, username, password });
+    broadcast('team', {});
     res.json(tech);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -102,6 +156,7 @@ app.post('/api/technicians', authMiddleware, requireManager, async (req, res) =>
 app.patch('/api/technicians/:id', authMiddleware, requireManager, async (req, res) => {
   try {
     const tech = await db.updateTechnician(req.params.id, req.body || {});
+    broadcast('team', {});
     res.json(tech);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -118,9 +173,10 @@ app.get('/api/materials', authMiddleware, async (req, res) => {
 
 app.post('/api/materials', authMiddleware, requireManager, async (req, res) => {
   try {
-    const { name, unit } = req.body || {};
+    const { name, unit, stock_quantity } = req.body || {};
     if (!name) return res.status(400).json({ error: 'Nome do material é obrigatório' });
-    const mat = await db.createMaterial({ name, unit });
+    const mat = await db.createMaterial({ name, unit, stock_quantity });
+    broadcast('materials', {});
     res.json(mat);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -130,6 +186,7 @@ app.post('/api/materials', authMiddleware, requireManager, async (req, res) => {
 app.patch('/api/materials/:id', authMiddleware, requireManager, async (req, res) => {
   try {
     const mat = await db.updateMaterial(req.params.id, req.body || {});
+    broadcast('materials', {});
     res.json(mat);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -147,6 +204,7 @@ app.get('/api/tickets', authMiddleware, async (req, res) => {
 app.post('/api/tickets', authMiddleware, requireManager, async (req, res) => {
   try {
     const ticket = await db.upsertTicket(req.body, req.user);
+    broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -162,14 +220,45 @@ app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
         status: body.status,
         resolution_notes: body.resolution_notes,
         materials_used: body.materials_used,
+        materials_detail: body.materials_detail,
         photo_after: body.photo_after,
         lat: body.lat,
         lng: body.lng
       };
       const ticket = await db.upsertTicket(allowed, req.user);
+      broadcast('tickets', { id: ticket.id });
       return res.json(ticket);
     }
     const ticket = await db.upsertTicket(body, req.user);
+    broadcast('tickets', { id: ticket.id });
+    res.json(ticket);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Recusar chamado: qualquer técnico atribuído ou gestor pode recusar, com motivo
+// obrigatório. Volta pra fila de "aberto" sem técnico, visível pra reatribuição.
+app.patch('/api/tickets/:id/reject', authMiddleware, async (req, res) => {
+  try {
+    const { reason_type, reason_text } = req.body || {};
+    if (!reason_type) return res.status(400).json({ error: 'Selecione o motivo da recusa' });
+    if (reason_type === 'outro' && !reason_text) {
+      return res.status(400).json({ error: 'Descreva o motivo quando selecionar "Outro"' });
+    }
+    const ticket = await db.rejectTicket(req.params.id, { reason_type, reason_text }, req.user);
+    broadcast('tickets', { id: ticket.id });
+    res.json(ticket);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Edição administrativa (aba Relatório): só gestor, e fica registrado quem editou.
+app.patch('/api/tickets/:id/edit', authMiddleware, requireManager, async (req, res) => {
+  try {
+    const ticket = await db.editTicketFields(req.params.id, req.body || {}, req.user);
+    broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -204,6 +293,8 @@ app.post('/api/sync', authMiddleware, async (req, res) => {
       }
     }
     const [freshAssets, freshTickets] = await Promise.all([db.listAssets(), db.listTickets()]);
+    if (assets.length) broadcast('assets', {});
+    if (tickets.length) broadcast('tickets', {});
     res.json({ ok: true, assets: freshAssets, tickets: freshTickets });
   } catch (err) {
     res.status(500).json({ error: err.message });

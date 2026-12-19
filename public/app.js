@@ -53,6 +53,24 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+// Toast estilizado — substitui o alert() nativo do navegador (feio e bloqueante).
+window.showToast = (message, type = 'info', timeoutMs = 5000) => {
+  const container = $('#toast-container');
+  if (!container) return;
+  const icons = {
+    success: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>',
+    error: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>',
+    warning: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>',
+    info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>'
+  };
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.innerHTML = `<span class="toast-icon">${icons[type] || icons.info}</span><span>${esc(message)}</span><button class="toast-close" aria-label="Fechar">&times;</button>`;
+  el.querySelector('.toast-close').addEventListener('click', () => el.remove());
+  container.appendChild(el);
+  if (timeoutMs) setTimeout(() => el.remove(), timeoutMs);
+};
+
 window.openLightbox = (src) => {
   if (!src) return;
   $('#lightbox-img').src = src;
@@ -83,6 +101,17 @@ function statusLabel(status) {
   if (status === 'aberto') return 'Aberto';
   if (status === 'em_andamento') return 'Em Andamento';
   return 'Concluído';
+}
+
+const REJECT_REASONS = {
+  sem_material: 'Sem material disponível',
+  endereco_incorreto: 'Endereço incorreto / não localizado',
+  fora_da_area: 'Fora da área de atuação',
+  duplicado: 'Chamado duplicado',
+  outro: 'Outro motivo'
+};
+function rejectReasonLabel(type) {
+  return REJECT_REASONS[type] || 'Outro motivo';
 }
 
 // Número do chamado para correlacionar com materiais/fotos/relatórios: é o id
@@ -266,11 +295,13 @@ function renderTickets() {
           </p>
           ${t.resolution_notes ? `<p class="card-meta"><strong>Resolução:</strong> ${t.resolution_notes}</p>` : ''}
           ${t.materials_used ? `<div class="materials-tag"><strong>Materiais:</strong> ${t.materials_used}</div>` : ''}
+          ${t.rejected_reason || t.rejected_type ? `<div class="materials-tag reject-tag"><strong>Recusado antes</strong> (${esc(rejectReasonLabel(t.rejected_type))}): ${esc(t.rejected_reason || '—')}</div>` : ''}
           ${t.photo_before ? `<img class="card-photo" src="${t.photo_before}" alt="Foto enviada na abertura do chamado" onclick="openLightbox('${t.photo_before}')" />` : ''}
           ${t.photo_after ? `<img class="card-photo" src="${t.photo_after}" alt="Foto do conserto" onclick="openLightbox('${t.photo_after}')" />` : ''}
           <div class="card-actions">
             ${canStart ? `<button class="btn btn-primary btn-sm" onclick="startTicket(${t.id || 'null'}, '${t.client_id || ''}')">Iniciar Atendimento (GPS)</button>` : ''}
             ${canFinish ? `<button class="btn btn-primary btn-sm" onclick="openResolveModal(${t.id || 'null'}, '${t.client_id || ''}')">Concluir + Foto</button>` : ''}
+            ${(canStart || canFinish) && t.id ? `<button class="btn btn-ghost btn-sm" onclick="openRejectModal(${t.id})">Recusar</button>` : ''}
           </div>
         </article>
       `;
@@ -308,6 +339,7 @@ function renderAssets() {
         </div>
         <p class="card-meta">Status: <strong>${a.status}</strong> • GPS: ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>
         ${a.notes ? `<p class="card-meta">${a.notes}</p>` : ''}
+        ${isManager() && a.id ? `<div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="openAssetEdit(${a.id})">Editar Mapeamento</button></div>` : ''}
       </article>
     `
     )
@@ -367,6 +399,9 @@ function renderMateriais() {
           </div>
           <span class="status-pill ${m.active !== false ? 'status-active' : 'status-inactive'}">${m.active !== false ? 'Ativo' : 'Inativo'}</span>
         </div>
+        ${m.stock_quantity !== null && m.stock_quantity !== undefined
+          ? `<p class="card-meta">Estoque: <strong class="${Number(m.stock_quantity) <= 0 ? 'text-red' : ''}">${Number(m.stock_quantity)} ${esc(m.unit || '')}</strong>${Number(m.stock_quantity) <= 0 ? ' — <span class="text-red">sem estoque!</span>' : ''}</p>`
+          : `<p class="card-meta">Estoque não controlado</p>`}
         <div class="card-actions">
           <button class="btn btn-ghost btn-sm" onclick="openMaterialModal(${m.id})">Editar</button>
           <button class="btn btn-ghost btn-sm" onclick="toggleMaterialActive(${m.id}, ${!(m.active !== false)})">${m.active !== false ? 'Desativar' : 'Reativar'}</button>
@@ -392,7 +427,7 @@ function renderReport() {
   );
 
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="10" class="card-meta">Nenhum chamado encontrado.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="card-meta">Nenhum chamado encontrado.</td></tr>';
     return;
   }
 
@@ -406,7 +441,7 @@ function renderReport() {
       return `
       <tr>
         <td><span class="ticket-number">${ticketNumberLabel(t)}</span></td>
-        <td><strong>${esc(t.title)}</strong><br/><span class="card-meta">${statusLabel(t.status)}</span></td>
+        <td><strong>${esc(t.title)}</strong><br/><span class="card-meta">${statusLabel(t.status)}</span>${t.last_edited_name ? `<br/><span class="edited-tag">editado por ${esc(t.last_edited_name)} em ${fmt(t.last_edited_at)}</span>` : ''}</td>
         <td>${esc(t.asset_code ? `[${t.asset_code}] ` : '')}${esc(t.asset_name || t.address || '—')}</td>
         <td>${reportedLabel}${t.reported_by_name ? `<br/>${esc(t.reported_by_name)}` : ''}</td>
         <td>${esc(t.assigned_name || '—')}</td>
@@ -415,6 +450,7 @@ function renderReport() {
         <td>${fmt(t.completed_at)}</td>
         <td>${t.photo_before ? `<img class="report-thumb" src="${t.photo_before}" alt="Foto do chamado" onclick="openLightbox('${t.photo_before}')" />` : '—'}</td>
         <td>${t.photo_after ? `<img class="report-thumb" src="${t.photo_after}" alt="Foto da resolução" onclick="openLightbox('${t.photo_after}')" />` : '—'}</td>
+        <td>${t.id ? `<button class="btn btn-ghost btn-sm" onclick="openReportEditModal(${t.id})">Editar</button>` : '—'}</td>
       </tr>
     `;
     })
@@ -435,11 +471,28 @@ function renderAll() {
   }
 }
 
-function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1]) {
+function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = null) {
+  $('#asset-edit-cid').value = asset ? asset.client_id || '' : '';
+  $('#asset-edit-id').value = asset ? asset.id || '' : '';
+  $('#modal-asset-title').textContent = asset ? `Editar Ponto — ${asset.code}` : 'Cadastrar Ponto no Mapa';
+  $('#btn-save-asset').textContent = asset ? 'Salvar Alterações' : 'Salvar Ponto';
+  $('#asset-type').value = asset ? asset.type : 'poste';
+  $('#asset-code').value = asset ? asset.code : '';
+  $('#asset-name').value = asset ? asset.name : '';
+  $('#asset-address').value = asset ? asset.address || '' : '';
+  $('#asset-neighborhood').value = asset ? asset.neighborhood || '' : '';
+  $('#asset-status').value = asset ? asset.status : 'ativo';
+  $('#asset-notes').value = asset ? asset.notes || '' : '';
   $('#asset-lat').value = Number(lat).toFixed(6);
   $('#asset-lng').value = Number(lng).toFixed(6);
   $('#modal-asset').classList.remove('hidden');
 }
+
+window.openAssetEdit = (id) => {
+  const asset = state.assets.find((a) => a.id === id);
+  if (!asset) return;
+  openAssetModal(asset.lat, asset.lng, asset);
+};
 
 function openTicketModal() {
   const assetSel = $('#ticket-asset');
@@ -475,6 +528,8 @@ function openTicketModal() {
   $('#ticket-reported-name').value = '';
   $('#ticket-photo').value = '';
   $('#ticket-photo-preview').classList.add('hidden');
+  $('#ticket-photo-label').textContent = 'Toque para tirar ou escolher uma foto';
+  $('#ticket-photo').closest('.photo-drop').classList.remove('has-file');
   state.compressedPhotoBefore = '';
 
   $('#modal-ticket').classList.remove('hidden');
@@ -489,8 +544,43 @@ function renderMaterialsGrid() {
     return;
   }
   grid.innerHTML = active
-    .map((m) => `<label class="mat-item"><input type="checkbox" value="${esc(m.name)}" /> ${esc(m.name)}${m.unit ? ` (${esc(m.unit)})` : ''}</label>`)
+    .map((m) => {
+      const stockInfo = m.stock_quantity !== null && m.stock_quantity !== undefined ? ` · estoque: ${Number(m.stock_quantity)}` : '';
+      return `
+      <label class="mat-item" data-name="${esc(m.name)}" data-unit="${esc(m.unit || '')}">
+        <input type="checkbox" value="${esc(m.name)}" />
+        ${esc(m.name)}${m.unit ? ` (${esc(m.unit)})` : ''}${stockInfo}
+        <input type="number" class="mat-qty hidden" min="0.01" step="0.01" value="1" onclick="event.stopPropagation()" />
+      </label>
+    `;
+    })
     .join('');
+  // Mostra o campo de quantidade só quando o material é marcado.
+  grid.querySelectorAll('.mat-item input[type="checkbox"]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const qtyInput = cb.closest('.mat-item').querySelector('.mat-qty');
+      qtyInput.classList.toggle('hidden', !cb.checked);
+    });
+  });
+}
+
+// Lê os chips marcados no modal de resolução e monta:
+// - materials_used: texto legível pra exibir no card/relatório
+// - materials_detail: JSON [{name, qty}] pro servidor descontar do estoque
+function collectResolveMaterials() {
+  const detail = [];
+  const labels = [];
+  $$('#materials-grid .mat-item').forEach((item) => {
+    const cb = item.querySelector('input[type="checkbox"]');
+    if (!cb || !cb.checked) return;
+    const qty = Number(item.querySelector('.mat-qty').value) || 1;
+    const unit = item.dataset.unit;
+    detail.push({ name: item.dataset.name, qty });
+    labels.push(`${item.dataset.name} (${qty}${unit ? ' ' + unit : ''})`);
+  });
+  const extra = $('#resolve-materials-extra').value.trim();
+  if (extra) labels.push(extra);
+  return { materials_used: labels.join(', '), materials_detail: JSON.stringify(detail) };
 }
 
 window.openResolveModal = (id, cid) => {
@@ -503,9 +593,82 @@ window.openResolveModal = (id, cid) => {
   renderMaterialsGrid();
   $('#resolve-photo').value = '';
   $('#resolve-preview').classList.add('hidden');
+  $('#resolve-photo-label').textContent = 'Toque para tirar ou escolher uma foto';
+  $('#resolve-photo').closest('.photo-drop').classList.remove('has-file');
   state.compressedPhoto = '';
   $('#modal-resolve').classList.remove('hidden');
 };
+
+window.openReportEditModal = (id) => {
+  const t = state.tickets.find((tk) => tk.id === id);
+  if (!t) return;
+  $('#report-edit-id').value = t.id;
+  $('#report-edit-number').textContent = ticketNumberLabel(t);
+  $('#report-edit-title').value = t.title || '';
+  $('#report-edit-desc').value = t.description || '';
+  $('#report-edit-priority').value = t.priority || 'media';
+  $('#report-edit-resolution').value = t.resolution_notes || '';
+  $('#report-edit-materials').value = t.materials_used || '';
+  $('#report-edit-error').classList.add('hidden');
+  $('#modal-report-edit').classList.remove('hidden');
+};
+
+$('#form-report-edit').addEventListener('submit', guardSubmit('form-report-edit', 'button[type="submit"]', async (e) => {
+  const id = $('#report-edit-id').value;
+  const payload = {
+    title: $('#report-edit-title').value.trim(),
+    description: $('#report-edit-desc').value.trim(),
+    priority: $('#report-edit-priority').value,
+    resolution_notes: $('#report-edit-resolution').value.trim(),
+    materials_used: $('#report-edit-materials').value.trim()
+  };
+  $('#report-edit-error').classList.add('hidden');
+  try {
+    await api(`/api/tickets/${id}/edit`, { method: 'PATCH', body: JSON.stringify(payload) });
+    $('#modal-report-edit').classList.add('hidden');
+    showToast('Chamado editado com sucesso.', 'success');
+    await loadData();
+  } catch (err) {
+    $('#report-edit-error').textContent = err.message;
+    $('#report-edit-error').classList.remove('hidden');
+  }
+}));
+
+window.openRejectModal = (id) => {
+  $('#reject-ticket-id').value = id;
+  $('#reject-type').value = '';
+  $('#reject-text').value = '';
+  $('#reject-error').classList.add('hidden');
+  $('#modal-reject').classList.remove('hidden');
+};
+
+$('#form-reject').addEventListener('submit', guardSubmit('form-reject', 'button[type="submit"]', async (e) => {
+  const id = $('#reject-ticket-id').value;
+  const reason_type = $('#reject-type').value;
+  const reason_text = $('#reject-text').value.trim();
+  $('#reject-error').classList.add('hidden');
+
+  if (!reason_type) {
+    $('#reject-error').textContent = 'Selecione o motivo da recusa.';
+    $('#reject-error').classList.remove('hidden');
+    return;
+  }
+  if (reason_type === 'outro' && !reason_text) {
+    $('#reject-error').textContent = 'Descreva o motivo quando selecionar "Outro motivo".';
+    $('#reject-error').classList.remove('hidden');
+    return;
+  }
+
+  try {
+    await api(`/api/tickets/${id}/reject`, { method: 'PATCH', body: JSON.stringify({ reason_type, reason_text }) });
+    $('#modal-reject').classList.add('hidden');
+    showToast('Chamado recusado e devolvido para a fila.', 'warning');
+    await loadData();
+  } catch (err) {
+    $('#reject-error').textContent = err.message;
+    $('#reject-error').classList.remove('hidden');
+  }
+}));
 
 function getGPS() {
   return new Promise((resolve) => {
@@ -530,6 +693,16 @@ window.startTicket = async (id, cid) => {
 };
 
 async function startTicketInner(id, cid) {
+  // ATUALIZAÇÃO OTIMISTA: o atraso que existia era o "await getGPS()" travando a tela
+  // por até 6s antes de qualquer coisa acontecer. Agora a tela muda PRIMEIRO (instantâneo,
+  // é só re-render local), e o GPS + o envio pro servidor rodam depois, em segundo plano.
+  const target = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
+  if (target) {
+    target.status = 'em_andamento';
+    target.started_at = target.started_at || new Date().toISOString();
+  }
+  renderAll();
+
   const gps = await getGPS();
   const payload = {
     id: id || undefined,
@@ -544,14 +717,45 @@ async function startTicketInner(id, cid) {
       await api(`/api/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
       await loadData();
       return;
-    } catch {}
+    } catch {
+      showToast('Sem conexão — o aceite foi salvo no aparelho e sincroniza depois.', 'warning');
+    }
   }
 
   OfflineSync.enqueue('ticket', payload);
-  const target = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
   if (target) Object.assign(target, payload);
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
+}
+
+// TEMPO REAL: conexão SSE (Server-Sent Events) com o servidor. Quando qualquer pessoa
+// cria/atualiza/recusa um chamado, edita um ativo, material ou técnico, o servidor avisa
+// todo mundo conectado e cada tela recarrega os dados sozinha — sem precisar de F5.
+// Debounce de 400ms: se vários eventos chegarem quase juntos (ex: sincronização em lote),
+// só faz um loadData() no final, em vez de um por evento.
+let sseSource = null;
+let sseReloadTimer = null;
+function scheduleRealtimeReload() {
+  clearTimeout(sseReloadTimer);
+  sseReloadTimer = setTimeout(() => loadData(), 400);
+}
+function connectRealtime() {
+  if (sseSource) sseSource.close();
+  if (!state.token) return;
+  sseSource = new EventSource(`/api/events?token=${encodeURIComponent(state.token)}`);
+  ['tickets', 'assets', 'materials', 'team'].forEach((evt) => {
+    sseSource.addEventListener(evt, scheduleRealtimeReload);
+  });
+  sseSource.onerror = () => {
+    // EventSource já tenta reconectar sozinho (é nativo do navegador); não precisa de lógica extra aqui.
+  };
+}
+function disconnectRealtime() {
+  if (sseSource) {
+    sseSource.close();
+    sseSource = null;
+  }
+  clearTimeout(sseReloadTimer);
 }
 
 function logout() {
@@ -559,6 +763,7 @@ function logout() {
   localStorage.removeItem('smoti_user');
   state.token = '';
   state.user = null;
+  disconnectRealtime();
   $('#app-shell').classList.add('hidden');
   $('#login-screen').classList.remove('hidden');
 }
@@ -571,6 +776,7 @@ function enterApp() {
   initMap();
   setTimeout(() => state.map && state.map.invalidateSize(), 150);
   loadData();
+  connectRealtime();
 }
 
 // EVENT LISTENERS
@@ -645,8 +851,14 @@ $('#btn-asset-gps').addEventListener('click', async () => {
 });
 
 $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[type="submit"]', async (e) => {
+  const editingCid = $('#asset-edit-cid').value;
+  const editingId = $('#asset-edit-id').value;
+  // Editar reusa o MESMO client_id — o upsert do servidor já sabe atualizar em vez de
+  // criar um ponto novo quando o client_id já existe (é a mesma trava anti-duplicidade
+  // usada pros chamados).
   const payload = {
-    client_id: OfflineSync.uuid(),
+    client_id: editingCid || OfflineSync.uuid(),
+    id: editingId ? Number(editingId) : undefined,
     type: $('#asset-type').value,
     code: $('#asset-code').value.trim(),
     name: $('#asset-name').value.trim(),
@@ -670,7 +882,12 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
   }
 
   OfflineSync.enqueue('asset', payload);
-  state.assets.unshift(payload);
+  if (editingCid) {
+    const existing = state.assets.find((a) => a.client_id === editingCid);
+    if (existing) Object.assign(existing, payload);
+  } else {
+    state.assets.unshift(payload);
+  }
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
 }));
@@ -683,6 +900,8 @@ $('#ticket-photo').addEventListener('change', async (e) => {
   state.compressedPhotoBefore = await OfflineSync.compressImage(file);
   $('#ticket-photo-preview').src = state.compressedPhotoBefore;
   $('#ticket-photo-preview').classList.remove('hidden');
+  $('#ticket-photo-label').textContent = `Foto selecionada: ${file.name}`;
+  $('#ticket-photo').closest('.photo-drop').classList.add('has-file');
 });
 
 $('#form-ticket').addEventListener('submit', guardSubmit('form-ticket', 'button[type="submit"]', async (e) => {
@@ -731,21 +950,22 @@ $('#resolve-photo').addEventListener('change', async (e) => {
   state.compressedPhoto = await OfflineSync.compressImage(file);
   $('#resolve-preview').src = state.compressedPhoto;
   $('#resolve-preview').classList.remove('hidden');
+  $('#resolve-photo-label').textContent = `Foto selecionada: ${file.name}`;
+  $('#resolve-photo').closest('.photo-drop').classList.add('has-file');
 });
 
 $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'button[type="submit"]', async (e) => {
   const id = $('#resolve-ticket-id').value;
   const cid = $('#resolve-ticket-cid').value;
-  const checkedMats = $$('#materials-grid input[type="checkbox"]:checked').map((cb) => cb.value);
-  const extraMat = $('#resolve-materials-extra').value.trim();
-  if (extraMat) checkedMats.push(extraMat);
+  const { materials_used, materials_detail } = collectResolveMaterials();
 
   const payload = {
     id: id ? Number(id) : undefined,
     client_id: cid || undefined,
     status: 'concluido',
     resolution_notes: $('#resolve-notes').value.trim(),
-    materials_used: checkedMats.join(', '),
+    materials_used,
+    materials_detail,
     photo_after: state.compressedPhoto || undefined
   };
 
@@ -753,7 +973,10 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
 
   if (navigator.onLine && id) {
     try {
-      await api(`/api/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      const result = await api(`/api/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      if (result.stock_warnings && result.stock_warnings.length) {
+        result.stock_warnings.forEach((w) => showToast(w, 'warning', 8000));
+      }
       await loadData();
       return;
     } catch {}
@@ -789,7 +1012,7 @@ window.toggleTecnicoActive = async (id, nextActive) => {
     await api(`/api/technicians/${id}`, { method: 'PATCH', body: JSON.stringify({ active: nextActive }) });
     await loadData();
   } catch (err) {
-    alert(err.message);
+    showToast(err.message, 'error');
   }
 };
 
@@ -826,6 +1049,7 @@ window.openMaterialModal = (id) => {
   $('#material-id').value = mat ? mat.id : '';
   $('#material-name').value = mat ? mat.name : '';
   $('#material-unit').value = mat ? mat.unit || '' : '';
+  $('#material-stock').value = mat && mat.stock_quantity !== null && mat.stock_quantity !== undefined ? mat.stock_quantity : '';
   $('#material-active').checked = mat ? mat.active !== false : true;
   $('#material-active-wrap').classList.toggle('hidden', !mat);
   $('#modal-material-title').textContent = mat ? 'Editar Material' : 'Novo Material';
@@ -837,7 +1061,7 @@ window.toggleMaterialActive = async (id, nextActive) => {
     await api(`/api/materials/${id}`, { method: 'PATCH', body: JSON.stringify({ active: nextActive }) });
     await loadData();
   } catch (err) {
-    alert(err.message);
+    showToast(err.message, 'error');
   }
 };
 
@@ -847,16 +1071,18 @@ $('#form-material').addEventListener('submit', guardSubmit('form-material', 'but
   const id = $('#material-id').value;
   const name = $('#material-name').value.trim();
   const unit = $('#material-unit').value.trim();
+  const stockRaw = $('#material-stock').value;
+  const stock_quantity = stockRaw === '' ? null : Number(stockRaw);
   $('#material-error').classList.add('hidden');
 
   try {
     if (id) {
       await api(`/api/materials/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ name, unit, active: $('#material-active').checked })
+        body: JSON.stringify({ name, unit, stock_quantity, active: $('#material-active').checked })
       });
     } else {
-      await api('/api/materials', { method: 'POST', body: JSON.stringify({ name, unit }) });
+      await api('/api/materials', { method: 'POST', body: JSON.stringify({ name, unit, stock_quantity }) });
     }
     $('#modal-material').classList.add('hidden');
     await loadData();
@@ -999,6 +1225,9 @@ $('#ticket-street').addEventListener('change', () => {
   if (match.id && Array.from(assetSel.options).some((o) => Number(o.value) === match.id)) {
     assetSel.value = String(match.id);
   }
+  // Depois de escolher a rua e o sistema preencher bairro/local mapeado sozinho,
+  // já pula o foco pro campo de número/referência — não precisa clicar.
+  $('#ticket-address').focus();
 });
 
 if (state.token && state.user) {
