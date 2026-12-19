@@ -15,7 +15,7 @@
 </head>
 <body>
   <!-- LOGIN SCREEN -->
-  <section id="login-screen" class="login-screen">
+  <main id="login-screen" class="login-screen" aria-label="Acesso ao sistema">
     <div class="login-card">
       <div class="brand-badge">
         <img id="login-logo" src="/icons/icon.svg" alt="" width="44" height="44" />
@@ -36,11 +36,8 @@
         <button type="submit" class="btn btn-primary btn-full">Entrar no Sistema</button>
         <p id="login-error" class="error-text hidden" role="alert"></p>
       </form>
-      <div class="login-hint">
-        <strong>Acessos padrão:</strong> <code>chefe</code>, <code>adjunto</code>, <code>tecnico1</code>, <code>tecnico2</code> (senha: <code>smoti2026</code>)
-      </div>
     </div>
-  </section>
+  </main>
 
   <!-- APP SHELL -->
   <div id="app-shell" class="app-shell hidden">
@@ -99,11 +96,23 @@
             <span><i class="dot dot-poste"></i> Poste</span>
             <span><i class="dot dot-predio"></i> Prédio Pref.</span>
             <span><i class="dot dot-casa"></i> Casa Pop.</span>
-            <span><i class="dot dot-tech"></i> Técnico Ativo</span>
+            <span><i class="dot dot-tech"></i> Atendimento com GPS</span>
           </div>
           <button type="button" id="btn-add-pin-gps" class="btn btn-primary btn-sm manager-only" data-dialog-origin="mapear-gps">+ Mapear Meu Local (GPS)</button>
         </div>
-        <div id="map" class="map-box"></div>
+        <div class="live-map-layout">
+          <div id="map" class="map-box" aria-label="Mapa dos pontos e atendimentos"></div>
+          <aside class="map-team" aria-labelledby="map-team-title">
+            <div class="map-team-heading">
+              <h2 id="map-team-title">Técnicos online <span id="map-live-count">–</span></h2>
+              <span id="map-live-status" class="map-live-status" role="status">Conectando…</span>
+            </div>
+            <p id="map-live-message">Aguardando conexão para mostrar a equipe.</p>
+            <button type="button" id="map-live-retry" class="btn btn-ghost btn-sm hidden">Reconectar</button>
+            <ul id="map-live-list"></ul>
+          </aside>
+        </div>
+        <p id="map-gps-status" class="map-tip hidden" role="status"></p>
         <p class="map-tip manager-only">Dica: toque em qualquer ponto do mapa para cadastrar um poste, prédio ou casa.</p>
       </section>
 
@@ -124,46 +133,43 @@
 
       <!-- TAB: MAPEAMENTO -->
       <section id="tab-ativos" class="tab-panel" role="tabpanel" aria-labelledby="aba-ativos">
-        <div class="panel-header">
-          <input type="search" id="asset-search" class="search-input" placeholder="Buscar código, rua ou bairro..." />
-          <button type="button" id="btn-new-asset" class="btn btn-primary btn-sm manager-only" data-dialog-origin="novo-ponto">+ Novo Ponto</button>
+        <div class="panel-header workspace-heading">
+          <h2>Mapeamento</h2>
+          <button type="button" id="btn-new-asset" class="btn btn-primary manager-only" data-dialog-origin="novo-ponto">+ Novo ponto</button>
         </div>
+        <div class="workspace-filters">
+          <div class="field-block workspace-query"><label for="asset-search">Buscar ponto</label><input type="search" id="asset-search" placeholder="Código, rua ou bairro" /></div>
+          <div class="field-block"><label for="asset-type-filter">Tipo</label><select id="asset-type-filter"><option value="">Todos</option><option value="poste">Poste</option><option value="predio_prefeitura">Prédio da Prefeitura</option><option value="casa_populacao">Casa popular</option></select></div>
+          <div class="field-block"><label for="asset-status-filter">Situação</label><select id="asset-status-filter"><option value="">Todas</option><option value="ativo">Ativo</option><option value="defeito">Com defeito</option><option value="manutencao">Em manutenção</option></select></div>
+        </div>
+        <div class="workspace-results"><p class="workspace-count" id="asset-count" role="status"></p><button type="button" class="btn btn-ghost btn-sm hidden" id="asset-filters-reset">Limpar filtros</button></div>
         <div id="assets-list" class="cards-grid"></div>
       </section>
 
       <!-- TAB: RELATORIO (CORRELACAO SERVICO x MATERIAIS x TECNICO) -->
       <section id="tab-relatorio" class="tab-panel" role="tabpanel" aria-labelledby="aba-relatorio">
-        <div class="panel-header">
-          <input type="search" id="report-search" class="search-input" placeholder="Buscar por nº do chamado, título, técnico ou local..." />
+        <div class="panel-header workspace-heading"><h2>Relatório de chamados</h2></div>
+        <div class="workspace-filters">
+          <div class="field-block workspace-query"><label for="report-search">Buscar chamado</label><input type="search" id="report-search" placeholder="Nº, título, rua, técnico ou material" /></div>
+          <div class="field-block"><label for="report-status-filter">Situação</label><select id="report-status-filter"><option value="">Todas</option><option value="aberto">Aberto</option><option value="em_andamento">Em andamento</option><option value="concluido">Concluído</option></select></div>
+          <div class="field-block"><label for="report-period-filter">Criado em</label><select id="report-period-filter"><option value="">Qualquer data</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></div>
         </div>
-        <div class="table-wrap">
-          <table class="report-table">
-            <thead>
-              <tr>
-                <th>Nº</th>
-                <th>Chamado</th>
-                <th>Local</th>
-                <th>Solicitado por</th>
-                <th>Técnico</th>
-                <th>Materiais Usados</th>
-                <th>Criado em</th>
-                <th>Resolvido em</th>
-                <th>Foto Chamado</th>
-                <th>Foto Resolução</th>
-                <th>Ações</th>
-              </tr>
-            </thead>
-            <tbody id="report-tbody"></tbody>
-          </table>
+        <div class="workspace-results"><p class="workspace-count" id="report-count" role="status"></p><button type="button" class="btn btn-ghost btn-sm hidden" id="report-filters-reset">Limpar filtros</button></div>
+        <div id="report-list" class="report-list">
         </div>
       </section>
 
       <!-- TAB: EQUIPE (TECNICOS) -->
       <section id="tab-equipe" class="tab-panel" role="tabpanel" aria-labelledby="aba-equipe">
-        <div class="panel-header">
-          <h3 class="panel-title">Técnicos</h3>
-          <button type="button" id="btn-new-tecnico" class="btn btn-primary btn-sm" data-dialog-origin="novo-tecnico">+ Novo Técnico</button>
+        <div class="panel-header workspace-heading">
+          <h2>Equipe técnica</h2>
+          <button type="button" id="btn-new-tecnico" class="btn btn-primary" data-dialog-origin="novo-tecnico">+ Novo técnico</button>
         </div>
+        <div class="workspace-filters team-filters">
+          <div class="field-block workspace-query"><label for="team-search">Buscar técnico</label><input type="search" id="team-search" placeholder="Nome ou usuário" /></div>
+          <div class="field-block"><label for="team-status-filter">Situação</label><select id="team-status-filter"><option value="">Todos</option><option value="online">Online</option><option value="offline">Offline</option><option value="inactive">Conta inativa</option></select></div>
+        </div>
+        <div class="workspace-results"><p class="workspace-count" id="team-count" role="status"></p><button type="button" class="btn btn-ghost btn-sm hidden" id="team-filters-reset">Limpar filtros</button></div>
         <div id="tecnicos-list" class="cards-grid"></div>
       </section>
 
@@ -306,22 +312,22 @@
           <span class="visually-hidden" role="status"></span>
         </div>
         <div class="row-2">
-          <label class="autocomplete-wrap">
-            <span>Bairro</span>
+          <div class="field-block autocomplete-wrap">
+            <label for="ticket-neighborhood">Bairro</label>
             <input type="text" id="ticket-neighborhood" placeholder="Ex: Centro, Promorar..." autocomplete="off" />
-            <div id="ticket-neighborhood-list" class="autocomplete-list hidden"></div>
-          </label>
-          <label class="autocomplete-wrap">
-            <span>Rua / Avenida</span>
+            <div id="ticket-neighborhood-list" class="autocomplete-list hidden" role="group" aria-label="Sugestões de bairro"></div>
+          </div>
+          <div class="field-block autocomplete-wrap">
+            <label for="ticket-street">Rua / Avenida</label>
             <input type="text" id="ticket-street" placeholder="Digite a rua..." autocomplete="off" />
-            <div id="ticket-street-list" class="autocomplete-list hidden"></div>
-          </label>
+            <div id="ticket-street-list" class="autocomplete-list hidden" role="group" aria-label="Sugestões de rua"></div>
+          </div>
         </div>
-        <label class="autocomplete-wrap">
-          <span>Endereço Escrito / Nº / Referência</span>
+        <div class="field-block autocomplete-wrap">
+          <label for="ticket-address">Endereço Escrito / Nº / Referência</label>
           <input type="text" id="ticket-address" placeholder="Ex: Nº 450, em frente ao mercado..." autocomplete="off" required />
-          <div id="ticket-address-list" class="autocomplete-list hidden"></div>
-        </label>
+          <div id="ticket-address-list" class="autocomplete-list hidden" role="group" aria-label="Sugestões de endereço"></div>
+        </div>
         <div class="row-2">
           <label>
             <span>Prioridade</span>
@@ -573,6 +579,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/offline-sync.js"></script>
+  <script src="/live-map.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

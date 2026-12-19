@@ -1,9 +1,10 @@
-const CACHE_NAME = 'smoti-quarai-v3';
+const CACHE_NAME = 'smoti-quarai-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css',
   '/app.js',
+  '/live-map.js',
   '/offline-sync.js',
   '/manifest.json',
   '/icons/icon.svg',

@@ -1,13 +1,17 @@
 const path = require('path');
+const { randomBytes } = require('node:crypto');
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('./db');
+const liveTeam = require('./live-team');
+const { broadcast } = liveTeam;
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || 'smoti-quarai-iluminacao-2026-secret';
+if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new Error('JWT_SECRET é obrigatório em produção');
+const JWT_SECRET = process.env.JWT_SECRET || randomBytes(32);
 
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
@@ -22,47 +26,33 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 // com 1 instância do servidor (como este projeto roda hoje). Se um dia o app escalar
 // para várias instâncias atrás de um load balancer, precisa trocar por um pub/sub
 // externo (Redis, por exemplo) — não dá pra saber disso sem o dado de como vai hospedar.
-const sseClients = new Set();
-function broadcast(event, data) {
-  const msg = `event: ${event}\ndata: ${JSON.stringify(data || {})}\n\n`;
-  for (const res of sseClients) {
-    try {
-      res.write(msg);
-    } catch {
-      sseClients.delete(res);
-    }
-  }
-}
-
-app.get('/api/events', (req, res) => {
+app.get('/api/events', async (req, res) => {
   // EventSource (API nativa do navegador) não permite mandar header Authorization,
   // então o token vem por query string aqui — só nesta rota.
   const token = req.query.token;
+  let user;
   try {
-    jwt.verify(token, JWT_SECRET);
+    user = jwt.verify(token, JWT_SECRET);
   } catch {
     return res.status(401).end();
   }
+  try {
+    const account = await db.findActiveUserById(user.id);
+    if (account?.id !== user.id) return res.status(401).end();
+    user.name = account.name;
+    user.role = account.role;
+  } catch {
+    return res.status(503).end();
+  }
   res.set({
     'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no',
     Connection: 'keep-alive'
   });
   res.flushHeaders();
   res.write('retry: 3000\n\n');
-  sseClients.add(res);
-  const keepAlive = setInterval(() => {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      clearInterval(keepAlive);
-      sseClients.delete(res);
-    }
-  }, 25000);
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    sseClients.delete(res);
-  });
+  liveTeam.connect(res, user);
 });
 
 function authMiddleware(req, res, next) {
@@ -113,6 +103,24 @@ app.get('/api/technicians', authMiddleware, async (req, res) => {
   }
 });
 
+app.put('/api/technicians/me/location', authMiddleware, async (req, res) => {
+  if (req.user.role !== 'tecnico') return res.sendStatus(403);
+  const { ticketId, lat, lng, accuracy } = req.body || {};
+  if (!Number.isSafeInteger(ticketId) || ticketId < 1 || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
+      !Number.isFinite(lng) || Math.abs(lng) > 180 || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 200) {
+    return res.status(400).json({ error: 'Localização inválida ou sem precisão suficiente' });
+  }
+  try {
+    if (!await db.hasActiveTicket(ticketId, req.user.id)) return res.status(409).json({ error: 'O atendimento não está ativo' });
+    if (!liveTeam.setPosition(req.user, { ticketId, lat, lng, accuracy })) {
+      return res.status(409).json({ error: 'Conexão em tempo real indisponível' });
+    }
+    res.json({ ok: true });
+  } catch {
+    res.status(503).json({ error: 'Não foi possível atualizar o GPS' });
+  }
+});
+
 app.get('/api/assets', authMiddleware, async (req, res) => {
   try {
     res.json(await db.listAssets());
@@ -156,6 +164,7 @@ app.post('/api/technicians', authMiddleware, requireManager, async (req, res) =>
 app.patch('/api/technicians/:id', authMiddleware, requireManager, async (req, res) => {
   try {
     const tech = await db.updateTechnician(req.params.id, req.body || {});
+    liveTeam.updateTechnician(tech);
     broadcast('team', {});
     res.json(tech);
   } catch (err) {
@@ -215,6 +224,17 @@ app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
   try {
     const body = { ...req.body, id: Number(req.params.id) };
     if (req.user.role === 'tecnico') {
+      if (body.status === 'em_andamento') {
+        const account = await db.findActiveUserById(req.user.id);
+        if (account?.id !== req.user.id) return res.status(403).json({ error: 'Conta de técnico indisponível' });
+        const accepted = await db.acceptTicket(body, account);
+        if (!accepted) return res.status(409).json({ error: 'Este chamado já saiu da fila' });
+        broadcast('tickets', { id: accepted.id });
+        return res.json(accepted);
+      }
+      if (body.status === 'concluido' && !await db.canFinishTicket(body, req.user.id)) {
+        return res.status(409).json({ error: 'Este atendimento não está atribuído à sua conta' });
+      }
       const allowed = {
         id: body.id,
         status: body.status,
@@ -226,10 +246,12 @@ app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
         lng: body.lng
       };
       const ticket = await db.upsertTicket(allowed, req.user);
+      liveTeam.reconcileTicket(ticket);
       broadcast('tickets', { id: ticket.id });
       return res.json(ticket);
     }
     const ticket = await db.upsertTicket(body, req.user);
+    liveTeam.reconcileTicket(ticket);
     broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
@@ -247,6 +269,7 @@ app.patch('/api/tickets/:id/reject', authMiddleware, async (req, res) => {
       return res.status(400).json({ error: 'Descreva o motivo quando selecionar "Outro"' });
     }
     const ticket = await db.rejectTicket(req.params.id, { reason_type, reason_text }, req.user);
+    liveTeam.reconcileTicket(ticket);
     broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
@@ -258,6 +281,7 @@ app.patch('/api/tickets/:id/reject', authMiddleware, async (req, res) => {
 app.patch('/api/tickets/:id/edit', authMiddleware, requireManager, async (req, res) => {
   try {
     const ticket = await db.editTicketFields(req.params.id, req.body || {}, req.user);
+    liveTeam.reconcileTicket(ticket);
     broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
@@ -273,29 +297,44 @@ app.post('/api/sync', authMiddleware, async (req, res) => {
         await db.upsertAsset(a, req.user.id);
       }
       for (const t of tickets) {
-        await db.upsertTicket(t, req.user);
+        liveTeam.reconcileTicket(await db.upsertTicket(t, req.user));
       }
     } else {
+      const account = await db.findActiveUserById(req.user.id);
+      if (account?.id !== req.user.id) return res.status(403).json({ error: 'Conta de técnico indisponível' });
+      const conflicts = new Set();
       for (const t of tickets) {
-        await db.upsertTicket(
+        const key = t.id || t.client_id;
+        if (conflicts.has(key)) continue;
+        if (t.status === 'em_andamento') {
+          if (!await db.acceptTicket(t, account)) conflicts.add(key);
+          continue;
+        }
+        if (t.status === 'concluido' && !await db.canFinishTicket(t, account.id)) {
+          conflicts.add(key);
+          continue;
+        }
+        liveTeam.reconcileTicket(await db.upsertTicket(
           {
             id: t.id,
             client_id: t.client_id,
             status: t.status,
             resolution_notes: t.resolution_notes,
             materials_used: t.materials_used,
+            materials_detail: t.materials_detail,
             photo_after: t.photo_after,
             lat: t.lat,
             lng: t.lng
           },
           req.user
-        );
+        ));
       }
+      res.locals.ticketConflicts = [...conflicts];
     }
     const [freshAssets, freshTickets] = await Promise.all([db.listAssets(), db.listTickets()]);
     if (assets.length) broadcast('assets', {});
     if (tickets.length) broadcast('tickets', {});
-    res.json({ ok: true, assets: freshAssets, tickets: freshTickets });
+    res.json({ ok: true, assets: freshAssets, tickets: freshTickets, ticketConflicts: res.locals.ticketConflicts || [] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -335,7 +374,7 @@ app.get('*', (req, res) => {
 db.initDb()
   .then(() => {
     app.listen(PORT, () => {
-      console.log(`SMOTI Iluminacao Quarai rodando na porta ${PORT}`);
+      process.stdout.write(`${JSON.stringify({ event: 'server_listening', port: PORT })}\n`);
     });
   })
   .catch((err) => {

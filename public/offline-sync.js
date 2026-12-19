@@ -31,7 +31,8 @@ window.OfflineSync = (() => {
 
   function enqueue(kind, payload) {
     const queue = getQueue();
-    queue.push({ kind, payload, queuedAt: new Date().toISOString() });
+    const user = readJson('smoti_user', null);
+    queue.push({ id: uuid(), ownerId: user?.id, kind, payload, queuedAt: new Date().toISOString() });
     writeJson(KEYS.QUEUE, queue);
     return queue.length;
   }
@@ -50,9 +51,12 @@ window.OfflineSync = (() => {
     };
   }
 
-  async function flush(token) {
-    const queue = getQueue();
+  async function sendQueue(token) {
+    const ownerId = readJson('smoti_user', null)?.id;
+    const all = getQueue().map((entry) => entry.id ? entry : { ...entry, id: uuid(), ownerId });
+    const queue = all.filter((entry) => entry.ownerId == null || entry.ownerId === ownerId);
     if (!queue.length || !navigator.onLine || !token) return { synced: 0 };
+    writeJson(KEYS.QUEUE, all);
 
     const assets = queue.filter((q) => q.kind === 'asset').map((q) => q.payload);
     const tickets = queue.filter((q) => q.kind === 'ticket').map((q) => q.payload);
@@ -68,9 +72,22 @@ window.OfflineSync = (() => {
 
     if (!res.ok) throw new Error('Falha ao sincronizar');
     const data = await res.json();
-    writeJson(KEYS.QUEUE, []);
+    const sent = new Set(queue.map((entry) => entry.id));
+    writeJson(KEYS.QUEUE, getQueue().filter((entry) => !sent.has(entry.id)));
     saveCache(data.assets, data.tickets, null);
-    return { synced: queue.length, assets: data.assets, tickets: data.tickets };
+    return { synced: queue.length, assets: data.assets, tickets: data.tickets, ticketConflicts: data.ticketConflicts };
+  }
+
+  let pendingFlush;
+  function flush(token) {
+    if (pendingFlush) return pendingFlush;
+    pendingFlush = sendQueue(token).finally(() => { pendingFlush = null; });
+    return pendingFlush;
+  }
+
+  function countPending() {
+    const ownerId = readJson('smoti_user', null)?.id;
+    return getQueue().filter((entry) => entry.ownerId == null || entry.ownerId === ownerId).length;
   }
 
   function compressImage(file, maxSize = 1024, quality = 0.72) {
@@ -114,7 +131,7 @@ window.OfflineSync = (() => {
 
   return {
     uuid,
-    getQueue,
+    countPending,
     enqueue,
     saveCache,
     getCache,

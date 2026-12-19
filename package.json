@@ -4,6 +4,7 @@
   "description": "Sistema de Iluminacao Publica e Servicos Eletricos - SMOTI Quarai/RS",
   "main": "src/server.js",
   "scripts": {
+    "test": "node --test tests/*.test.cjs",
     "start": "node src/server.js",
     "dev": "node --watch src/server.js"
   },

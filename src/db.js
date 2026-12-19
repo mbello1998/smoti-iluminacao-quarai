@@ -15,6 +15,19 @@ const DEFAULT_MATERIALS = [
   'Ramal', 'Conector Perfurante', 'Relé Fotoelétrico', 'Base para Relé', 'Cabo / Fio'
 ];
 
+async function initialAccounts() {
+  const password = process.env.SMOTI_BOOTSTRAP_PASSWORD;
+  if (!password) throw new Error('Defina SMOTI_BOOTSTRAP_PASSWORD para inicializar um banco sem usuários');
+  const hash = await bcrypt.hash(password, 10);
+  const accounts = [{ name: 'Chefe de Iluminação', username: 'chefe', role: 'chefe' }];
+  if (process.env.NODE_ENV !== 'production') accounts.push(
+    { name: 'Secretário Adjunto SMOTI', username: 'adjunto', role: 'adjunto' },
+    { name: 'Técnico Carlos', username: 'tecnico1', role: 'tecnico' },
+    { name: 'Técnico João', username: 'tecnico2', role: 'tecnico' }
+  );
+  return accounts.map((account) => ({ ...account, password_hash: hash, active: true }));
+}
+
 function loadLocalDb() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
@@ -126,15 +139,10 @@ async function initDb() {
 
     const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM users');
     if (rows[0].count === 0) {
-      const hash = await bcrypt.hash('smoti2026', 10);
-      await pool.query(
-        `INSERT INTO users (name, username, password_hash, role) VALUES
-         ('Chefe de Iluminação', 'chefe', $1, 'chefe'),
-         ('Secretário Adjunto SMOTI', 'adjunto', $1, 'adjunto'),
-         ('Técnico Carlos', 'tecnico1', $1, 'tecnico'),
-         ('Técnico João', 'tecnico2', $1, 'tecnico')`,
-        [hash]
-      );
+      for (const account of await initialAccounts()) {
+        await pool.query('INSERT INTO users (name, username, password_hash, role) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING',
+          [account.name, account.username, account.password_hash, account.role]);
+      }
     }
 
     const matCount = await pool.query('SELECT COUNT(*)::int AS count FROM materials');
@@ -168,14 +176,8 @@ async function initDb() {
   } else {
     const db = loadLocalDb();
     if (db.users.length === 0) {
-      const hash = await bcrypt.hash('smoti2026', 10);
-      db.users = [
-        { id: 1, name: 'Chefe de Iluminação', username: 'chefe', password_hash: hash, role: 'chefe', active: true },
-        { id: 2, name: 'Secretário Adjunto SMOTI', username: 'adjunto', password_hash: hash, role: 'adjunto', active: true },
-        { id: 3, name: 'Técnico Carlos', username: 'tecnico1', password_hash: hash, role: 'tecnico', active: true },
-        { id: 4, name: 'Técnico João', username: 'tecnico2', password_hash: hash, role: 'tecnico', active: true }
-      ];
-      db.seq.users = 5;
+      db.users = (await initialAccounts()).map((account, index) => ({ id: index + 1, ...account }));
+      db.seq.users = db.users.length + 1;
       saveLocalDb(db);
     }
     if (db.assets.length === 0) {
@@ -215,6 +217,14 @@ async function findUserByUsername(username) {
   }
   const db = loadLocalDb();
   return db.users.find((u) => u.username === username && u.active) || null;
+}
+
+async function findActiveUserById(id) {
+  if (USE_PG) {
+    const { rows } = await pool.query('SELECT id, name, role FROM users WHERE id = $1 AND active = TRUE', [id]);
+    return rows[0] || null;
+  }
+  return loadLocalDb().users.find((user) => user.id === id && user.active) || null;
 }
 
 async function listTechnicians() {
@@ -431,6 +441,56 @@ async function applyTicketUpdate(existing, data, assetId, now) {
   return { ...rows[0], stock_warnings: stockWarnings };
 }
 
+async function acceptTicket({ id, client_id }, user) {
+  const now = new Date().toISOString();
+  if (USE_PG) {
+    const match = '(id = $1 OR ($1 IS NULL AND client_id = $2))';
+    const { rows: [accepted] } = await pool.query(
+      `UPDATE tickets SET status = 'em_andamento', assigned_to = $3, assigned_name = $4, started_at = $5
+       WHERE ${match} AND status = 'aberto' RETURNING *`,
+      [id ?? null, client_id ?? null, user.id, user.name, now]
+    );
+    if (accepted) {
+      if (accepted.asset_id) await pool.query("UPDATE assets SET status = 'manutencao', updated_at = NOW() WHERE id = $1", [accepted.asset_id]);
+      return accepted;
+    }
+    const { rows: [existing] } = await pool.query(`SELECT * FROM tickets WHERE ${match}`, [id ?? null, client_id ?? null]);
+    return existing?.status === 'em_andamento' && existing.assigned_to === user.id ? existing : null;
+  }
+
+  const db = loadLocalDb();
+  const ticket = db.tickets.find((item) => id ? item.id === Number(id) : client_id && item.client_id === client_id);
+  if (!ticket) return null;
+  if (ticket.status !== 'aberto') return ticket.status === 'em_andamento' && ticket.assigned_to === user.id ? ticket : null;
+  Object.assign(ticket, { status: 'em_andamento', assigned_to: user.id, assigned_name: user.name, started_at: now });
+  const asset = db.assets.find((item) => item.id === ticket.asset_id);
+  if (asset) Object.assign(asset, { status: 'manutencao', updated_at: now });
+  saveLocalDb(db);
+  return ticket;
+}
+
+async function hasActiveTicket(ticketId, technicianId) {
+  if (USE_PG) {
+    const { rowCount } = await pool.query("SELECT 1 FROM tickets WHERE id = $1 AND assigned_to = $2 AND status = 'em_andamento'", [ticketId, technicianId]);
+    return rowCount > 0;
+  }
+  return loadLocalDb().tickets.some((ticket) => ticket.id === ticketId && ticket.assigned_to === technicianId && ticket.status === 'em_andamento');
+}
+
+async function canFinishTicket({ id, client_id }, technicianId) {
+  if (USE_PG) {
+    const { rowCount } = await pool.query(
+      `SELECT 1 FROM tickets WHERE (id = $1 OR ($1 IS NULL AND client_id = $2))
+       AND status IN ('em_andamento', 'concluido') AND (assigned_to IS NULL OR assigned_to = $3)`,
+      [id ?? null, client_id ?? null, technicianId]
+    );
+    return rowCount > 0;
+  }
+  const ticket = loadLocalDb().tickets.find((item) => id ? item.id === Number(id) : client_id && item.client_id === client_id);
+  return Boolean(ticket && ['em_andamento', 'concluido'].includes(ticket.status) &&
+    (ticket.assigned_to == null || ticket.assigned_to === technicianId));
+}
+
 async function upsertTicket(data, user) {
   const now = new Date().toISOString();
   if (USE_PG) {
@@ -447,7 +507,7 @@ async function upsertTicket(data, user) {
       const res = await pool.query('SELECT * FROM tickets WHERE id = $1', [data.id]);
       const existing = res.rows[0];
       if (!existing) throw new Error('Chamado não encontrado');
-      return applyTicketUpdate(existing, data, assetId, now);
+      return applyTicketUpdate(existing, data, assetId || existing.asset_id, now);
     }
 
     // Caminho 2: criação (ou reenvio) de um chamado identificado por client_id.
@@ -489,7 +549,8 @@ async function upsertTicket(data, user) {
       // Conflito: já existe um chamado com esse client_id (reenvio/retry). Trata como
       // atualização em vez de criar uma segunda linha.
       const res = await pool.query('SELECT * FROM tickets WHERE client_id = $1', [data.client_id]);
-      return applyTicketUpdate(res.rows[0], data, assetId, now);
+      const existing = res.rows[0];
+      return applyTicketUpdate(existing, data, assetId || existing.asset_id, now);
     }
 
     throw new Error('Chamado precisa de id ou client_id');
@@ -508,6 +569,7 @@ async function upsertTicket(data, user) {
   if (!item && data.client_id) item = db.tickets.find((t) => t.client_id === data.client_id);
 
   if (item) {
+    if (!asset && item.asset_id) asset = db.assets.find((a) => a.id === item.asset_id);
     const nextStatus = data.status || item.status;
     const justCompleted = nextStatus === 'concluido' && item.status !== 'concluido';
     if (nextStatus === 'em_andamento' && !item.started_at) item.started_at = now;
@@ -810,6 +872,10 @@ module.exports = {
   initDb,
   findUserByUsername,
   listTechnicians,
+  findActiveUserById,
+  acceptTicket,
+  hasActiveTicket,
+  canFinishTicket,
   listAssets,
   upsertAsset,
   listTickets,

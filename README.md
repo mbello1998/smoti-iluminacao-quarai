@@ -8,3 +8,5 @@ npm install
 npm start
 ```
 Acesse `http://localhost:3000`.
+
+Ao iniciar um banco novo, defina `SMOTI_BOOTSTRAP_PASSWORD` com uma senha escolhida para a conta `chefe`. Em ambiente local, essa mesma senha inicial também é usada nas contas de demonstração `adjunto`, `tecnico1` e `tecnico2`. Produção começa apenas com `chefe` e exige `JWT_SECRET`. Instalações com usuários cadastrados continuam usando as credenciais existentes.

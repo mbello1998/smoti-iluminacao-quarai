@@ -1,4 +1,4 @@
-const QUARAI_COORDS = [-30.3872, -56.4514];
+const QUARAI_COORDS = LiveMap.center;
 
 const state = {
   token: localStorage.getItem('smoti_token') || '',
@@ -7,12 +7,12 @@ const state = {
   tickets: [],
   techs: [],
   techsAdmin: [],
+  onlineTechs: [],
+  livePositions: [],
+  liveConnected: false,
+  liveError: false,
   materials: [],
   filter: 'todos',
-  search: '',
-  reportSearch: '',
-  map: null,
-  markersLayer: null,
   compressedPhoto: '',
   compressedPhotoBefore: ''
 };
@@ -153,23 +153,24 @@ function updateNetworkUI() {
   pill.textContent = online ? 'Online' : 'Offline';
   pill.className = `net-pill ${online ? 'online' : 'offline'}`;
 
-  const queueLen = OfflineSync.getQueue().length;
+  const queueLen = OfflineSync.countPending();
   const btnSync = $('#btn-sync');
   $('#sync-count').textContent = queueLen;
   btnSync.classList.toggle('hidden', queueLen === 0);
 }
 
 async function api(path, options = {}) {
+  const token = state.token;
   const res = await fetch(path, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${state.token}`,
+      Authorization: `Bearer ${token}`,
       ...(options.headers || {})
     }
   });
   if (res.status === 401) {
-    logout();
+    if (state.token === token) logout();
     throw new Error('Sessão expirada');
   }
   const data = await res.json();
@@ -181,7 +182,26 @@ async function api(path, options = {}) {
   return data;
 }
 
-async function loadData() {
+let dataRefresh;
+function loadData() {
+  const token = state.token;
+  if (!token) return Promise.resolve();
+  if (dataRefresh?.token === token) {
+    dataRefresh.repeat = true;
+    return dataRefresh.promise;
+  }
+  const refresh = { token, repeat: false };
+  dataRefresh = refresh;
+  refresh.promise = (async () => {
+    do {
+      refresh.repeat = false;
+      await refreshData(token);
+    } while (refresh.repeat && state.token === token);
+  })().finally(() => { if (dataRefresh === refresh) dataRefresh = undefined; });
+  return refresh.promise;
+}
+
+async function refreshData(token) {
   const cached = OfflineSync.getCache();
   state.assets = cached.assets;
   state.tickets = cached.tickets;
@@ -190,13 +210,16 @@ async function loadData() {
 
   if (navigator.onLine && state.token) {
     try {
-      await OfflineSync.flush(state.token);
+      const sync = await OfflineSync.flush(token);
+      if (state.token !== token) return;
+      if (sync.ticketConflicts?.length) showToast('Um chamado da fila já foi assumido ou encerrado. A lista foi atualizada.', 'warning');
       const [assets, tickets, techs, materials] = await Promise.all([
         api('/api/assets'),
         api('/api/tickets'),
         api('/api/technicians'),
         api('/api/materials')
       ]);
+      if (state.token !== token) return;
       state.assets = assets;
       state.tickets = tickets;
       state.techs = techs;
@@ -206,7 +229,9 @@ async function loadData() {
 
       if (isManager()) {
         try {
-          state.techsAdmin = await api('/api/technicians/all');
+          const technicians = await api('/api/technicians/all');
+          if (state.token !== token) return;
+          state.techsAdmin = technicians;
         } catch {
           state.techsAdmin = [];
         }
@@ -215,7 +240,9 @@ async function loadData() {
       // Fallback to cache silently when offline/unreachable
     }
   }
+  if (state.token !== token) return;
   renderAll();
+  updateTracking();
 }
 
 function renderKPIs() {
@@ -229,67 +256,9 @@ function renderKPIs() {
   $('#kpi-mes').textContent = state.tickets.filter((t) => t.status === 'concluido' && (t.completed_at || '').startsWith(month)).length;
 }
 
-function initMap() {
-  if (state.map) return;
-  state.map = L.map('map').setView(QUARAI_COORDS, 14);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap'
-  }).addTo(state.map);
-  state.markersLayer = L.layerGroup().addTo(state.map);
-
-  state.map.on('click', (e) => {
-    if (!isManager()) return;
-    openAssetModal(e.latlng.lat, e.latlng.lng);
-  });
-}
-
-function renderMap() {
-  if (!state.map || !state.markersLayer) return;
-  state.markersLayer.clearLayers();
-
-  const colors = {
-    poste: '#f5a623',
-    predio_prefeitura: '#45c7c0',
-    casa_populacao: '#a78bfa'
-  };
-
-  state.assets.forEach((a) => {
-    if (!a.lat || !a.lng) return;
-    const marker = L.circleMarker([a.lat, a.lng], {
-      radius: 8,
-      fillColor: colors[a.type] || '#f5a623',
-      color: a.status === 'defeito' ? '#f2555f' : '#0a0f1c',
-      weight: a.status === 'defeito' ? 3 : 2,
-      fillOpacity: 0.92
-    });
-    marker.bindPopup(`
-      <strong>${a.code} — ${a.name}</strong><br/>
-      Tipo: ${typeLabel(a.type)}<br/>
-      Status: ${a.status}<br/>
-      ${a.address ? a.address + '<br/>' : ''}
-      ${a.notes || ''}
-    `);
-    marker.addTo(state.markersLayer);
-  });
-
-  state.tickets
-    .filter((t) => t.status === 'em_andamento' && t.lat && t.lng)
-    .forEach((t) => {
-      const techMarker = L.circleMarker([t.lat, t.lng], {
-        radius: 11,
-        fillColor: '#35c57e',
-        color: '#ffffff',
-        weight: 2,
-        fillOpacity: 0.95
-      });
-      techMarker.bindPopup(`
-        <strong>Técnico em Atendimento</strong><br/>
-        ${t.assigned_name || 'Técnico'}<br/>
-        Chamado: ${t.title}<br/>
-        Local: ${t.asset_code || ''} ${t.asset_name || ''}
-      `);
-      techMarker.addTo(state.markersLayer);
-    });
+function renderLiveMap() {
+  const connection = state.liveConnected ? 'live' : !navigator.onLine ? 'offline' : state.liveError ? 'retrying' : 'connecting';
+  LiveMap.renderTeam({ connection, online: state.onlineTechs, positions: state.livePositions, tickets: state.tickets });
 }
 
 function ticketMaterialRows(ticket) {
@@ -337,7 +306,8 @@ function renderTickets() {
   container.innerHTML = filtered
     .map((t) => {
       const canStart = t.status === 'aberto';
-      const canFinish = t.status === 'em_andamento';
+      const technician = state.user?.role === 'tecnico';
+      const canFinish = t.status === 'em_andamento' && (!technician || t.assigned_to == null || Number(t.assigned_to) === Number(state.user.id));
       const key = t.id || t.client_id;
       const detailsKey = `details-${key}`;
       const materialsKey = `materials-${key}`;
@@ -391,41 +361,35 @@ function renderTickets() {
   }
 }
 
+function matchesText(query, ...values) {
+  return !query || values.some((value) => foldSearchText(String(value ?? '')).includes(query));
+}
+
 function renderAssets() {
-  const container = $('#assets-list');
-  const q = state.search.toLowerCase();
-  const filtered = state.assets.filter(
-    (a) =>
-      !q ||
-      (a.code || '').toLowerCase().includes(q) ||
-      (a.name || '').toLowerCase().includes(q) ||
-      (a.address || '').toLowerCase().includes(q) ||
-      (a.neighborhood || '').toLowerCase().includes(q)
-  );
-
-  if (!filtered.length) {
-    container.innerHTML = '<p class="card-meta">Nenhum ponto mapeado ainda.</p>';
-    return;
-  }
-
-  container.innerHTML = filtered
-    .map(
-      (a) => `
-      <article class="card">
-        <div class="card-top">
-          <div>
-            <h4 class="card-title">${a.code} — ${a.name}</h4>
-            <p class="card-meta">${a.address || 'Sem endereço'} ${a.neighborhood ? `• ${a.neighborhood}` : ''}</p>
-          </div>
-          <span class="badge badge-type">${typeLabel(a.type)}</span>
-        </div>
-        <p class="card-meta">Status: <strong>${a.status}</strong> • GPS: ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>
-        ${a.notes ? `<p class="card-meta">${a.notes}</p>` : ''}
-        ${isManager() && a.id ? `<div class="card-actions"><button type="button" class="btn btn-sm btn-edit" data-dialog-origin="asset-${a.id}" onclick="openAssetEdit(${a.id}, this)">${editIcon} Editar Mapeamento</button></div>` : ''}
-      </article>
-    `
-    )
-    .join('');
+  const query = foldSearchText($('#asset-search').value.trim());
+  const type = $('#asset-type-filter').value;
+  const status = $('#asset-status-filter').value;
+  const labels = { ativo: 'Ativo', defeito: 'Com defeito', manutencao: 'Em manutenção' };
+  const rows = state.assets.filter((a) => (!type || a.type === type) && (!status || a.status === status) &&
+    matchesText(query, a.code, a.name, a.address, a.neighborhood));
+  $('#asset-count').textContent = `${rows.length} de ${state.assets.length} pontos`;
+  $('#asset-filters-reset').classList.toggle('hidden', !(query || type || status));
+  $('#assets-list').innerHTML = rows.map((a) => {
+    const coordinates = a.lat != null && a.lng != null && a.lat !== '' && a.lng !== '' &&
+      Math.abs(Number(a.lat)) <= 90 && Math.abs(Number(a.lng)) <= 180;
+    return `<article class="card workspace-card">
+      <div class="workspace-card-status"><span class="badge badge-type">${typeLabel(a.type)}</span><span class="status-pill ${a.status === 'defeito' ? 'workspace-alert' : a.status === 'manutencao' ? 'badge-em_andamento' : 'status-active'}">${esc(labels[a.status] || a.status || 'Sem situação')}</span></div>
+      <h3 class="card-title">${esc(a.name || a.code || 'Ponto sem nome')}</h3>
+      <p class="workspace-meta">${esc([a.code, a.address !== a.name && a.address, a.neighborhood].filter(Boolean).join(' · ') || 'Sem endereço')}</p>
+      ${coordinates || a.notes ? `<details class="workspace-details"><summary>Dados do ponto</summary>
+        ${coordinates ? `<p>GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>` : ''}
+        ${a.notes ? `<p>${esc(a.notes)}</p>` : ''}</details>` : ''}
+      ${a.id ? `<div class="card-actions">
+        ${coordinates ? `<button type="button" class="btn btn-ghost btn-sm" onclick="locateMappedAsset(${a.id})">Ver no mapa</button>` : ''}
+        ${isManager() ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="asset-${a.id}" onclick="openAssetEdit(${a.id}, this)">${editIcon} Editar</button>` : ''}
+      </div>` : ''}
+    </article>`;
+  }).join('') || `<p class="catalog-empty">${state.assets.length ? 'Nenhum ponto corresponde aos filtros.' : 'Nenhum ponto mapeado.'}</p>`;
 }
 
 function renderStreetsDatalist() {
@@ -436,31 +400,36 @@ function renderStreetsDatalist() {
 }
 
 function renderTecnicos() {
-  const container = $('#tecnicos-list');
-  if (!container) return;
-  if (!state.techsAdmin.length) {
-    container.innerHTML = '<p class="card-meta">Nenhum técnico cadastrado ainda.</p>';
-    return;
-  }
-  container.innerHTML = state.techsAdmin
-    .map(
-      (t) => `
-      <article class="card">
+  const query = foldSearchText($('#team-search').value.trim());
+  const filter = $('#team-status-filter').value;
+  const online = new Set(state.onlineTechs.map((t) => Number(t.id)));
+  const tickets = state.tickets.filter((t) => t.status === 'em_andamento');
+  const rows = state.techsAdmin.filter((t) => {
+    const presence = t.active === false ? 'inactive' : !state.liveConnected ? '' : online.has(Number(t.id)) ? 'online' : 'offline';
+    return (!filter || filter === presence) && matchesText(query, t.name, t.username);
+  });
+  $('#team-count').textContent = `${rows.length} de ${state.techsAdmin.length} técnicos${state.liveConnected ? ` · ${online.size} online` : ' · presença indisponível'}`;
+  $('#team-filters-reset').classList.toggle('hidden', !(query || filter));
+  $('#tecnicos-list').innerHTML = rows.map((t) => {
+    const active = t.active !== false;
+    const connected = active && online.has(Number(t.id));
+    const assigned = tickets.filter((ticket) => Number(ticket.assigned_to) === Number(t.id)).length;
+    const presence = !active ? 'Conta inativa' : !state.liveConnected ? 'Presença indisponível' : connected ? 'Online' : 'Offline';
+    return `<article class="card workspace-card">
         <div class="card-top">
           <div>
-            <h4 class="card-title">${esc(t.name)}</h4>
-            <p class="card-meta">Usuário: ${esc(t.username)}</p>
+            <h3 class="card-title">${esc(t.name)}</h3>
+            <p class="workspace-meta">${esc(t.username)}</p>
           </div>
-          <span class="status-pill ${t.active ? 'status-active' : 'status-inactive'}">${t.active ? 'Ativo' : 'Inativo'}</span>
+          <span class="status-pill ${connected ? 'status-active' : 'status-inactive'}">${presence}</span>
         </div>
+        <p class="workspace-meta">${assigned === 1 ? '1 atendimento em andamento' : `${assigned} atendimentos em andamento`}</p>
         <div class="card-actions">
           <button type="button" class="btn btn-sm btn-edit" data-dialog-origin="tecnico-${t.id}" onclick="openTecnicoModal(${t.id}, this)">${editIcon} Editar</button>
           ${statusButton('technicians', t)}
         </div>
-      </article>
-    `
-    )
-    .join('');
+      </article>`;
+  }).join('') || `<p class="catalog-empty">${state.techsAdmin.length ? 'Nenhum técnico corresponde aos filtros.' : 'Nenhum técnico cadastrado.'}</p>`;
 }
 
 function foldSearchText(text) {
@@ -535,64 +504,57 @@ function statusButton(resource, item) {
 }
 
 function renderReport() {
-  const tbody = $('#report-tbody');
-  if (!tbody) return;
-  const q = state.reportSearch.toLowerCase();
-  const rows = state.tickets.filter(
-    (t) =>
-      !q ||
-      String(t.id || '').includes(q.replace('#', '')) ||
-      (t.title || '').toLowerCase().includes(q) ||
-      (t.assigned_name || '').toLowerCase().includes(q) ||
-      (t.asset_name || '').toLowerCase().includes(q) ||
-      (t.asset_code || '').toLowerCase().includes(q)
-  );
-
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="11" class="card-meta">Nenhum chamado encontrado.</td></tr>';
-    return;
-  }
-
-  const fmt = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR') : '—');
-
-  tbody.innerHTML = rows
-    .map((t) => {
-      const reportedLabel = t.reported_by_type === 'secretario'
-        ? `<span class="report-badge-sec">Secretário</span>`
-        : `<span class="report-badge-pop">População</span>`;
-      return `
-      <tr>
-        <td><span class="ticket-number">${ticketNumberLabel(t)}</span></td>
-        <td><strong>${esc(t.title)}</strong><br/><span class="card-meta">${statusLabel(t.status)}</span>${t.last_edited_name ? `<br/><span class="edited-tag">editado por ${esc(t.last_edited_name)} em ${fmt(t.last_edited_at)}</span>` : ''}</td>
-        <td>${esc(t.asset_code ? `[${t.asset_code}] ` : '')}${esc(t.asset_name || t.address || '—')}</td>
-        <td>${reportedLabel}${t.reported_by_name ? `<br/>${esc(t.reported_by_name)}` : ''}</td>
-        <td>${esc(t.assigned_name || '—')}</td>
-        <td>${esc(t.materials_used || '—')}</td>
-        <td>${fmt(t.created_at)}</td>
-        <td>${fmt(t.completed_at)}</td>
-        <td>${t.photo_before ? `<img class="report-thumb" src="${t.photo_before}" alt="Foto do chamado" onclick="openLightbox('${t.photo_before}')" />` : '—'}</td>
-        <td>${t.photo_after ? `<img class="report-thumb" src="${t.photo_after}" alt="Foto da resolução" onclick="openLightbox('${t.photo_after}')" />` : '—'}</td>
-        <td>${t.id ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="chamado-${t.id}" onclick="openReportEditModal(${t.id}, this)">${editIcon} Editar</button>` : '—'}</td>
-      </tr>
-    `;
-    })
-    .join('');
+  const list = $('#report-list');
+  const expanded = new Set(Array.from(list.querySelectorAll('details[open]'), (details) => details.dataset.reportRecord));
+  const query = foldSearchText($('#report-search').value.trim()).replace(/^#(?=\d)/, '');
+  const status = $('#report-status-filter').value;
+  const days = Number($('#report-period-filter').value);
+  const cutoff = Date.now() - days * 86_400_000;
+  const formatDate = (value) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+  const rows = state.tickets.filter((t) => (!status || t.status === status) && (!days || Date.parse(t.created_at) >= cutoff) &&
+    matchesText(query, t.id, t.title, t.assigned_name, t.asset_name, t.asset_code, t.address, t.asset_address, t.materials_used, t.reported_by_name));
+  const completed = rows.filter((t) => t.status === 'concluido').length;
+  $('#report-count').textContent = `${rows.length} de ${state.tickets.length} chamados · ${completed} ${completed === 1 ? 'concluído' : 'concluídos'}`;
+  $('#report-filters-reset').classList.toggle('hidden', !(query || status || days));
+  list.innerHTML = rows.map((t) => {
+    const materials = ticketMaterialRows(t);
+    const key = String(t.id || t.client_id);
+    const reporter = t.reported_by_type === 'secretario' ? 'Secretário / Prefeitura' : 'População';
+    return `<article class="card report-record">
+      <div class="report-identity">
+        <div class="workspace-card-status"><span class="ticket-number">${esc(ticketNumberLabel(t))}</span><span class="badge badge-${esc(t.status)}">${statusLabel(t.status)}</span></div>
+        <h3 class="card-title">${esc(t.title)}</h3>
+        <p class="workspace-meta">${esc(t.address || t.asset_address || t.asset_name || 'Sem endereço')}</p>
+      </div>
+      <dl class="report-overview"><div><dt>Técnico</dt><dd>${esc(t.assigned_name || 'Não atribuído')}</dd></div><div><dt>Criado em</dt><dd>${formatDate(t.created_at)}</dd></div><div><dt>Resolvido em</dt><dd>${formatDate(t.completed_at)}</dd></div></dl>
+      <div class="report-actions">${t.id ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="chamado-${t.id}" onclick="openReportEditModal(${t.id}, this)">${editIcon} Editar</button>` : ''}</div>
+      <details class="workspace-details report-details" data-report-record="${esc(key)}"${expanded.has(key) ? ' open' : ''}>
+        <summary>Dados e materiais${materials.length ? ` <span class="ticket-material-count">${materials.length}</span>` : ''}</summary>
+        <p><strong>Solicitado por</strong> ${reporter}${t.reported_by_name ? ` · ${esc(t.reported_by_name)}` : ''}</p>
+        ${t.asset_name || t.asset_code ? `<p><strong>Ponto mapeado</strong> ${esc([t.asset_code, t.asset_name].filter(Boolean).join(' · '))}</p>` : ''}
+        ${t.last_edited_name ? `<p><strong>Última edição</strong> ${esc(t.last_edited_name)} · ${formatDate(t.last_edited_at)}</p>` : ''}
+        ${materials.length ? `<ul class="ticket-disclosure-body ticket-material-list">${materials.map(({ name, amount }) => `<li><span>${esc(name)}</span>${amount ? `<strong>${esc(amount)}</strong>` : ''}</li>`).join('')}</ul>` : '<p>Sem materiais registrados.</p>'}
+        ${[[t.photo_before, 'Foto da abertura'], [t.photo_after, 'Foto da resolução']].filter(([src]) => src).map(([src, label]) =>
+          `<button type="button" class="btn btn-ghost ticket-photo" aria-label="Ampliar ${label.toLowerCase()}" onclick="openLightbox(this.querySelector('img').src)"><img src="${esc(src)}" alt="" loading="lazy" /><span>${label}</span></button>`).join('')}
+      </details>
+    </article>`;
+  }).join('') || '<p class="catalog-empty">Nenhum chamado corresponde aos filtros.</p>';
 }
 
 function renderAll() {
   const focusedOrigin = document.activeElement?.dataset.dialogOrigin;
   updateNetworkUI();
   renderKPIs();
-  renderMap();
-  renderTickets();
-  renderAssets();
+  LiveMap.renderAssets(state.assets);
+  renderLiveMap();
   renderStreetsDatalist();
-  if (isManager()) {
-    renderTecnicos();
-    renderMateriais();
-    renderReport();
-  }
+  renderActivePanel();
   if (focusedOrigin) (findDialogOrigin(focusedOrigin) || $('.tab.active'))?.focus({ preventScroll: true });
+}
+
+const panelRenderers = { chamados: renderTickets, ativos: renderAssets, relatorio: renderReport, equipe: renderTecnicos, materiais: renderMateriais };
+function renderActivePanel() {
+  panelRenderers[$('.tab.active').dataset.tab]?.();
 }
 
 let originDialog;
@@ -722,7 +684,7 @@ function openTicketModal(trigger) {
         const opts = items
           .map((a) => {
             const est = a.estimated_poles ? ` (~${a.estimated_poles} postes)` : '';
-            return `<option value="${a.id || ''}" data-cid="${a.client_id || ''}">${esc(a.code)} — ${esc(a.name)}${est}</option>`;
+            return `<option value="${esc(a.id)}" data-cid="${esc(a.client_id)}">${esc(a.code)} — ${esc(a.name)}${est}</option>`;
           })
           .join('');
         return `<optgroup label="${g.label} (${items.length})">${opts}</optgroup>`;
@@ -733,7 +695,7 @@ function openTicketModal(trigger) {
   const techSel = $('#ticket-tech');
   techSel.innerHTML =
     '<option value="">Sem técnico definido</option>' +
-    state.techs.map((t) => `<option value="${t.id}" data-name="${t.name}">${t.name}</option>`).join('');
+    state.techs.map((t) => `<option value="${esc(t.id)}" data-name="${esc(t.name)}">${esc(t.name)}</option>`).join('');
 
   $('#ticket-reported-type').value = 'populacao';
   $('#ticket-reported-name').value = '';
@@ -997,7 +959,7 @@ function getGPS() {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
       () => resolve(null),
       { enableHighAccuracy: true, timeout: 6000 }
     );
@@ -1017,29 +979,18 @@ window.startTicket = async (id, cid) => {
 
 async function startTicketInner(id, cid) {
   const token = state.token;
-  // ATUALIZAÇÃO OTIMISTA: o atraso que existia era o "await getGPS()" travando a tela
-  // por até 6s antes de qualquer coisa acontecer. Agora a tela muda PRIMEIRO (instantâneo,
-  // é só re-render local), e o GPS + o envio pro servidor rodam depois, em segundo plano.
   const target = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
-  if (target) {
-    target.status = 'em_andamento';
-    target.started_at = target.started_at || new Date().toISOString();
-  }
-  renderAll();
-
-  const gps = await getGPS();
-  if (state.token !== token) return;
-  const payload = {
-    id: id || undefined,
-    client_id: cid || undefined,
-    status: 'em_andamento',
-    lat: gps ? gps.lat : undefined,
-    lng: gps ? gps.lng : undefined
-  };
+  if (!target) return;
+  const payload = { id: id || undefined, client_id: cid || undefined, status: 'em_andamento' };
 
   if (navigator.onLine && id) {
     try {
-      await api(`/api/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      const ticket = await api(`/api/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      if (state.token !== token) return;
+      Object.assign(target, ticket);
+      OfflineSync.saveCache(state.assets, state.tickets, state.techs);
+      renderAll();
+      updateTracking();
       await loadData();
       showToast(`Atendimento iniciado no chamado #${id}.`, 'success');
       return;
@@ -1054,7 +1005,8 @@ async function startTicketInner(id, cid) {
   }
 
   OfflineSync.enqueue('ticket', payload);
-  if (target) Object.assign(target, payload);
+  Object.assign(target, payload, { started_at: target.started_at || new Date().toISOString() });
+  if (state.user?.role === 'tecnico') Object.assign(target, { assigned_to: state.user.id, assigned_name: state.user.name });
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
   showToast('Atendimento iniciado neste aparelho. Aguarda sincronização.', 'warning');
@@ -1067,6 +1019,69 @@ async function startTicketInner(id, cid) {
 // só faz um loadData() no final, em vez de um por evento.
 let sseSource = null;
 let sseReloadTimer = null;
+let trackingTimer;
+let trackedTicketId;
+let gpsPending = false;
+let lastLiveConnection = false;
+
+function trackingMessage(text) {
+  const status = $('#map-gps-status');
+  if (status.textContent !== text) status.textContent = text;
+  status.classList.toggle('hidden', !text);
+}
+
+async function sendTechnicianPosition(ticketId) {
+  if (gpsPending || trackedTicketId !== ticketId || document.hidden) return;
+  const token = state.token;
+  gpsPending = true;
+  try {
+    const gps = await getGPS();
+    if (state.token !== token || trackedTicketId !== ticketId || document.hidden) return;
+    if (!gps || !Number.isFinite(gps.accuracy) || gps.accuracy > 200) {
+      trackingMessage('GPS indisponível ou impreciso. Permita a localização para aparecer no mapa.');
+      return;
+    }
+    await api('/api/technicians/me/location', { method: 'PUT', body: JSON.stringify({ ticketId, ...gps }) });
+    if (state.token === token && trackedTicketId === ticketId) trackingMessage('GPS compartilhado com a gestão durante este atendimento.');
+  } catch {
+    if (state.token === token && trackedTicketId === ticketId) trackingMessage('Aguardando conexão para atualizar o GPS.');
+  } finally {
+    gpsPending = false;
+  }
+}
+
+function updateTracking() {
+  const active = state.user?.role === 'tecnico' && state.liveConnected && !document.hidden
+    ? state.tickets.filter((t) => t.id && t.status === 'em_andamento' && Number(t.assigned_to) === Number(state.user.id))
+      .reduce((latest, t) => !latest || Date.parse(t.started_at || t.created_at) > Date.parse(latest.started_at || latest.created_at) ? t : latest, null)
+    : null;
+  const ticketId = active ? Number(active.id) : undefined;
+  if (trackedTicketId === ticketId) return;
+  clearInterval(trackingTimer);
+  trackedTicketId = ticketId;
+  if (!ticketId) {
+    trackingMessage('');
+    return;
+  }
+  trackingMessage('Obtendo a localização deste atendimento…');
+  sendTechnicianPosition(ticketId);
+  trackingTimer = setInterval(() => sendTechnicianPosition(ticketId), 15_000);
+}
+
+function updateLiveTeam(online = [], positions = []) {
+  const presenceChanged = lastLiveConnection !== state.liveConnected || JSON.stringify(state.onlineTechs) !== JSON.stringify(online);
+  lastLiveConnection = state.liveConnected;
+  state.onlineTechs = online;
+  state.livePositions = positions;
+  renderLiveMap();
+  if (presenceChanged && isManager() && $('#aba-equipe').classList.contains('active')) {
+    const key = document.activeElement.dataset.dialogOrigin;
+    renderTecnicos();
+    if (key) findDialogOrigin(key)?.focus({ preventScroll: true });
+  }
+  updateTracking();
+}
+
 function scheduleRealtimeReload() {
   clearTimeout(sseReloadTimer);
   sseReloadTimer = setTimeout(() => loadData(), 400);
@@ -1074,12 +1089,28 @@ function scheduleRealtimeReload() {
 function connectRealtime() {
   if (sseSource) sseSource.close();
   if (!state.token) return;
-  sseSource = new EventSource(`/api/events?token=${encodeURIComponent(state.token)}`);
+  state.liveError = false;
+  renderLiveMap();
+  const source = new EventSource(`/api/events?token=${encodeURIComponent(state.token)}`);
+  sseSource = source;
   ['tickets', 'assets', 'materials', 'team'].forEach((evt) => {
     sseSource.addEventListener(evt, scheduleRealtimeReload);
   });
-  sseSource.onerror = () => {
-    // EventSource já tenta reconectar sozinho (é nativo do navegador); não precisa de lógica extra aqui.
+  source.addEventListener('live-team', (event) => {
+    if (sseSource !== source) return;
+    const team = JSON.parse(event.data);
+    state.liveConnected = true;
+    state.liveError = false;
+    updateLiveTeam(team.online, team.positions);
+  });
+  source.onopen = () => {
+    if (sseSource === source) scheduleRealtimeReload();
+  };
+  source.onerror = () => {
+    if (sseSource !== source) return;
+    state.liveConnected = false;
+    state.liveError = true;
+    updateLiveTeam();
   };
 }
 function disconnectRealtime() {
@@ -1088,6 +1119,8 @@ function disconnectRealtime() {
     sseSource = null;
   }
   clearTimeout(sseReloadTimer);
+  state.liveConnected = false;
+  updateLiveTeam();
 }
 
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1212,8 +1245,8 @@ function enterApp(origin) {
   $$('.manager-only').forEach((el) => el.classList.toggle('hidden', !isManager()));
   if ($('.tab.active').classList.contains('hidden')) selectPanel($('#aba-mapa'), false);
   if (origin) flyLogo($('#header-logo'), origin);
-  initMap();
-  setTimeout(() => state.map && state.map.invalidateSize(), 150);
+  LiveMap.init(({ lat, lng }) => { if (isManager()) openAssetModal(lat, lng); });
+  setTimeout(LiveMap.resize, 150);
   loadData();
   connectRealtime();
 }
@@ -1289,17 +1322,23 @@ async function selectPanel(button, animate = true) {
   button.setAttribute('aria-selected', 'true');
   button.tabIndex = 0;
   next.classList.add('active');
+  renderActivePanel();
   panelFade?.cancel();
 
   if (fade && !motionPreference.matches) {
     panelFade = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, easing: 'ease-out' });
   }
-  if (button.dataset.tab === 'mapa' && state.map) {
+  if (button.dataset.tab === 'mapa') {
     requestAnimationFrame(() => {
-      if (next.classList.contains('active')) state.map.invalidateSize();
+      if (next.classList.contains('active')) LiveMap.resize();
     });
   }
 }
+
+window.locateMappedAsset = async (id) => {
+  await selectPanel($('#aba-mapa'));
+  if ($('#tab-mapa').classList.contains('active')) LiveMap.focusAsset(id);
+};
 
 const tabs = $('.tabs');
 $$('.tab').forEach((button) => button.addEventListener('click', () => selectPanel(button)));
@@ -1331,10 +1370,23 @@ $$('.pill').forEach((pill) => {
   });
 });
 
-$('#asset-search').addEventListener('input', (e) => {
-  state.search = e.target.value;
-  renderAssets();
-});
+function bindWorkspaceFilters(name, filters, render) {
+  const search = $(`#${name}-search`);
+  const selects = filters.map((id) => $(`#${name}-${id}-filter`));
+  search.addEventListener('input', render);
+  selects.forEach((select) => select.addEventListener('change', render));
+  $(`#${name}-filters-reset`).addEventListener('click', () => {
+    search.value = '';
+    selects.forEach((select) => { select.value = ''; });
+    render();
+    search.focus();
+  });
+}
+
+bindWorkspaceFilters('asset', ['type', 'status'], renderAssets);
+bindWorkspaceFilters('team', ['status'], renderTecnicos);
+bindWorkspaceFilters('report', ['status', 'period'], renderReport);
+$('#map-live-retry').addEventListener('click', connectRealtime);
 
 $$('[data-close]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1752,10 +1804,6 @@ $('#form-material').addEventListener('submit', guardSubmit('form-material', 'but
   }
 }));
 
-$('#report-search').addEventListener('input', (e) => {
-  state.reportSearch = e.target.value;
-  renderReport();
-});
 
 $('#btn-sync').addEventListener('click', async () => {
   if (formSubmitting.has('sync')) return;
@@ -1763,7 +1811,7 @@ $('#btn-sync').addEventListener('click', async () => {
   $('#btn-sync').disabled = true;
   try {
     await loadData();
-    if (OfflineSync.getQueue().length) showToast('Ainda há alterações aguardando sincronização.', 'warning');
+    if (OfflineSync.countPending()) showToast('Ainda há alterações aguardando sincronização.', 'warning');
     else showToast('Alterações sincronizadas.', 'success');
   } finally {
     formSubmitting.delete('sync');
@@ -1773,8 +1821,16 @@ $('#btn-sync').addEventListener('click', async () => {
 window.addEventListener('online', () => {
   updateNetworkUI();
   loadData();
+  if (state.token && !sseSource) connectRealtime();
 });
-window.addEventListener('offline', updateNetworkUI);
+window.addEventListener('offline', () => {
+  updateNetworkUI();
+  disconnectRealtime();
+});
+window.addEventListener('storage', (event) => {
+  if (event.key === 'smoti_token' && !event.newValue && state.token) logout();
+});
+document.addEventListener('visibilitychange', updateTracking);
 
 function norm(str) {
   return String(str ?? '')
@@ -1787,30 +1843,41 @@ function attachAutocomplete(inputId, listId, getOptions) {
   const input = $(inputId);
   const list = $(listId);
   if (!input || !list) return;
+  const wrapper = input.closest('.autocomplete-wrap');
 
   const renderMatches = () => {
     const q = norm(input.value.trim());
     const unique = Array.from(new Set(getOptions().filter(Boolean))).sort();
-    const matches = (q ? unique.filter((s) => norm(s).includes(q)) : unique).slice(0, 100);
+    const matches = (q ? unique.filter((s) => norm(s).includes(q)) : unique).slice(0, 8);
     if (!matches.length) {
       list.classList.add('hidden');
       return;
     }
-    list.innerHTML = matches.map((m) => `<div class="autocomplete-item">${esc(m)}</div>`).join('');
+    list.innerHTML = matches.map((m) => `<button type="button" class="autocomplete-item">${esc(m)}</button>`).join('');
     list.classList.remove('hidden');
-    list.querySelectorAll('.autocomplete-item').forEach((item) => {
-      item.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        input.value = item.textContent;
-        list.classList.add('hidden');
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-    });
   };
 
   input.addEventListener('input', renderMatches);
   input.addEventListener('focus', renderMatches);
-  input.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 150));
+  wrapper.addEventListener('focusout', (event) => {
+    if (!wrapper.contains(event.relatedTarget)) list.classList.add('hidden');
+  });
+  wrapper.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || list.classList.contains('hidden')) return;
+    event.stopPropagation();
+    event.preventDefault();
+    input.focus();
+    list.classList.add('hidden');
+  });
+  list.addEventListener('mousedown', (event) => event.preventDefault());
+  list.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    input.value = button.textContent;
+    input.focus();
+    list.classList.add('hidden');
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 }
 
 const QUARAI_BAIRROS = [
@@ -1866,7 +1933,7 @@ $('#ticket-neighborhood').addEventListener('change', () => {
       const items = filtered.filter((a) => a.type === g.type);
       if (!items.length) return '';
       const opts = items
-        .map((a) => `<option value="${a.id || ''}" data-cid="${a.client_id || ''}">${esc(a.code)} — ${esc(a.name)}</option>`)
+        .map((a) => `<option value="${esc(a.id)}" data-cid="${esc(a.client_id)}">${esc(a.code)} — ${esc(a.name)}</option>`)
         .join('');
       return `<optgroup label="${g.label} (${items.length})">${opts}</optgroup>`;
     })
