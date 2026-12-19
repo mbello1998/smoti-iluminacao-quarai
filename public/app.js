@@ -34,12 +34,15 @@ function guardSubmit(formId, submitBtnSelector, fn) {
     if (formSubmitting.has(formId)) return;
     formSubmitting.add(formId);
     const btn = submitBtnSelector ? e.target.querySelector(submitBtnSelector) : null;
+    const close = e.target.closest('.edit-dialog')?.querySelector('[data-close]');
     if (btn) btn.disabled = true;
+    if (close) close.disabled = true;
     try {
       await fn(e);
     } finally {
       formSubmitting.delete(formId);
       if (btn) btn.disabled = false;
+      if (close) close.disabled = false;
     }
   };
 }
@@ -65,7 +68,7 @@ window.showToast = (message, type = 'info', timeoutMs = 5000) => {
   };
   const el = document.createElement('div');
   el.className = `toast toast-${type}`;
-  el.innerHTML = `<span class="toast-icon">${icons[type] || icons.info}</span><span>${esc(message)}</span><button class="toast-close" aria-label="Fechar">&times;</button>`;
+  el.innerHTML = `<span class="toast-icon" aria-hidden="true">${icons[type] || icons.info}</span><span class="toast-message">${esc(message)}</span><button class="toast-close" aria-label="Fechar aviso">&times;</button>`;
   el.querySelector('.toast-close').addEventListener('click', () => el.remove());
   container.appendChild(el);
   if (timeoutMs) setTimeout(() => el.remove(), timeoutMs);
@@ -148,7 +151,11 @@ async function api(path, options = {}) {
     throw new Error('Sessão expirada');
   }
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Erro na requisição');
+  if (!res.ok) {
+    const error = new Error(data.error || 'Erro na requisição');
+    error.status = res.status;
+    throw error;
+  }
   return data;
 }
 
@@ -339,7 +346,7 @@ function renderAssets() {
         </div>
         <p class="card-meta">Status: <strong>${a.status}</strong> • GPS: ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>
         ${a.notes ? `<p class="card-meta">${a.notes}</p>` : ''}
-        ${isManager() && a.id ? `<div class="card-actions"><button class="btn btn-ghost btn-sm" onclick="openAssetEdit(${a.id})">Editar Mapeamento</button></div>` : ''}
+        ${isManager() && a.id ? `<div class="card-actions"><button class="btn btn-ghost btn-sm" data-edit-origin="asset-${a.id}" onclick="openAssetEdit(${a.id}, this)">Editar Mapeamento</button></div>` : ''}
       </article>
     `
     )
@@ -372,7 +379,7 @@ function renderTecnicos() {
           <span class="status-pill ${t.active ? 'status-active' : 'status-inactive'}">${t.active ? 'Ativo' : 'Inativo'}</span>
         </div>
         <div class="card-actions">
-          <button class="btn btn-ghost btn-sm" onclick="openTecnicoModal(${t.id})">Editar</button>
+          <button class="btn btn-ghost btn-sm" data-edit-origin="tecnico-${t.id}" onclick="openTecnicoModal(${t.id}, this)">Editar</button>
           <button class="btn btn-ghost btn-sm" onclick="toggleTecnicoActive(${t.id}, ${!t.active})">${t.active ? 'Desativar' : 'Reativar'}</button>
         </div>
       </article>
@@ -403,7 +410,7 @@ function renderMateriais() {
           ? `<p class="card-meta">Estoque: <strong class="${Number(m.stock_quantity) <= 0 ? 'text-red' : ''}">${Number(m.stock_quantity)} ${esc(m.unit || '')}</strong>${Number(m.stock_quantity) <= 0 ? ' — <span class="text-red">sem estoque!</span>' : ''}</p>`
           : `<p class="card-meta">Estoque não controlado</p>`}
         <div class="card-actions">
-          <button class="btn btn-ghost btn-sm" onclick="openMaterialModal(${m.id})">Editar</button>
+          <button class="btn btn-ghost btn-sm" data-edit-origin="material-${m.id}" onclick="openMaterialModal(${m.id}, this)">Editar</button>
           <button class="btn btn-ghost btn-sm" onclick="toggleMaterialActive(${m.id}, ${!(m.active !== false)})">${m.active !== false ? 'Desativar' : 'Reativar'}</button>
         </div>
       </article>
@@ -450,7 +457,7 @@ function renderReport() {
         <td>${fmt(t.completed_at)}</td>
         <td>${t.photo_before ? `<img class="report-thumb" src="${t.photo_before}" alt="Foto do chamado" onclick="openLightbox('${t.photo_before}')" />` : '—'}</td>
         <td>${t.photo_after ? `<img class="report-thumb" src="${t.photo_after}" alt="Foto da resolução" onclick="openLightbox('${t.photo_after}')" />` : '—'}</td>
-        <td>${t.id ? `<button class="btn btn-ghost btn-sm" onclick="openReportEditModal(${t.id})">Editar</button>` : '—'}</td>
+        <td>${t.id ? `<button class="btn btn-ghost btn-sm" data-edit-origin="chamado-${t.id}" onclick="openReportEditModal(${t.id}, this)">Editar</button>` : '—'}</td>
       </tr>
     `;
     })
@@ -458,6 +465,7 @@ function renderReport() {
 }
 
 function renderAll() {
+  const focusedEdit = document.activeElement?.dataset.editOrigin;
   updateNetworkUI();
   renderKPIs();
   renderMap();
@@ -469,9 +477,93 @@ function renderAll() {
     renderMateriais();
     renderReport();
   }
+  if (focusedEdit) (findEditOrigin(focusedEdit) || $('.tab.active'))?.focus({ preventScroll: true });
 }
 
-function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = null) {
+let editDialog;
+
+function findEditOrigin(key) {
+  return key ? $(`[data-edit-origin="${CSS.escape(key)}"]`) : null;
+}
+
+function editOriginFrame(card, origin) {
+  const end = card.getBoundingClientRect();
+  const x = origin.left + origin.width / 2 - (end.left + end.width / 2);
+  const y = origin.top + origin.height / 2 - (end.top + end.height / 2);
+  const scale = Math.min(origin.width / end.width, origin.height / end.height, 1);
+  return { transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})`, opacity: 0.14 };
+}
+
+function showEditDialog(id, trigger) {
+  const modal = document.getElementById(id);
+  const card = modal.querySelector('.modal-card');
+  const origin = trigger?.getBoundingClientRect();
+  const dialog = { modal, card, origin, key: trigger?.dataset.editOrigin, form: card.querySelector('form') };
+  editDialog = dialog;
+  modal.setAttribute('aria-modal', 'true');
+  modal.classList.add('edit-dialog');
+  modal.classList.remove('hidden');
+  $('#app-shell').inert = true;
+  card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+
+  if (motionPreference.matches || !card.animate || !origin?.width) return;
+  dialog.flight = card.animate([editOriginFrame(card, origin), { transform: 'none', opacity: 1 }], {
+    duration: 380, easing: logoFlightEasing
+  });
+  dialog.scrim = modal.animate([{ backgroundColor: 'transparent' }, { backgroundColor: 'var(--modal-scrim)' }], {
+    duration: 240, easing: 'ease-out'
+  });
+}
+
+function hideEditDialog(dialog, restoreFocus = true) {
+  dialog.modal.classList.add('hidden');
+  dialog.modal.classList.remove('edit-dialog');
+  dialog.modal.removeAttribute('aria-modal');
+  dialog.card.inert = false;
+  dialog.flight?.cancel();
+  dialog.scrim?.cancel();
+  $('#app-shell').inert = false;
+  editDialog = undefined;
+  if (restoreFocus) {
+    const trigger = findEditOrigin(dialog.key);
+    (trigger || $('.tab.active'))?.focus({ preventScroll: true });
+  }
+}
+
+async function returnEditDialog(dialog, message, type = 'success') {
+  if (!dialog || editDialog !== dialog || dialog.closing) return;
+  dialog.closing = true;
+  const current = getComputedStyle(dialog.card);
+  const start = { transform: current.transform, opacity: current.opacity };
+  const backgroundColor = getComputedStyle(dialog.modal).backgroundColor;
+  dialog.flight?.cancel();
+  dialog.scrim?.cancel();
+  dialog.card.inert = true;
+  const anchor = findEditOrigin(dialog.key)?.getBoundingClientRect();
+  const origin = anchor?.width ? anchor : dialog.origin;
+
+  if (!motionPreference.matches && origin?.width && dialog.card.animate) {
+    dialog.flight = dialog.card.animate([start, editOriginFrame(dialog.card, origin)], {
+      duration: 350, easing: logoFlightEasing, fill: 'forwards'
+    });
+    dialog.scrim = dialog.modal.animate([{ backgroundColor }, { backgroundColor: 'transparent' }], {
+      duration: 350, easing: 'ease-in', fill: 'forwards'
+    });
+    try {
+      await dialog.flight.finished;
+    } catch {
+      return;
+    }
+  }
+
+  if (editDialog !== dialog) return;
+  hideEditDialog(dialog);
+  if (message) showToast(message, type);
+}
+
+function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = null, trigger) {
+  $('#asset-error').classList.add('hidden');
   $('#asset-edit-cid').value = asset ? asset.client_id || '' : '';
   $('#asset-edit-id').value = asset ? asset.id || '' : '';
   $('#modal-asset-title').textContent = asset ? `Editar Ponto — ${asset.code}` : 'Cadastrar Ponto no Mapa';
@@ -485,13 +577,14 @@ function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = 
   $('#asset-notes').value = asset ? asset.notes || '' : '';
   $('#asset-lat').value = Number(lat).toFixed(6);
   $('#asset-lng').value = Number(lng).toFixed(6);
-  $('#modal-asset').classList.remove('hidden');
+  if (asset) showEditDialog('modal-asset', trigger);
+  else $('#modal-asset').classList.remove('hidden');
 }
 
-window.openAssetEdit = (id) => {
+window.openAssetEdit = (id, trigger) => {
   const asset = state.assets.find((a) => a.id === id);
   if (!asset) return;
-  openAssetModal(asset.lat, asset.lng, asset);
+  openAssetModal(asset.lat, asset.lng, asset, trigger);
 };
 
 function openTicketModal() {
@@ -599,7 +692,7 @@ window.openResolveModal = (id, cid) => {
   $('#modal-resolve').classList.remove('hidden');
 };
 
-window.openReportEditModal = (id) => {
+window.openReportEditModal = (id, trigger) => {
   const t = state.tickets.find((tk) => tk.id === id);
   if (!t) return;
   $('#report-edit-id').value = t.id;
@@ -610,10 +703,11 @@ window.openReportEditModal = (id) => {
   $('#report-edit-resolution').value = t.resolution_notes || '';
   $('#report-edit-materials').value = t.materials_used || '';
   $('#report-edit-error').classList.add('hidden');
-  $('#modal-report-edit').classList.remove('hidden');
+  showEditDialog('modal-report-edit', trigger);
 };
 
 $('#form-report-edit').addEventListener('submit', guardSubmit('form-report-edit', 'button[type="submit"]', async (e) => {
+  const dialog = editDialog;
   const id = $('#report-edit-id').value;
   const payload = {
     title: $('#report-edit-title').value.trim(),
@@ -625,8 +719,7 @@ $('#form-report-edit').addEventListener('submit', guardSubmit('form-report-edit'
   $('#report-edit-error').classList.add('hidden');
   try {
     await api(`/api/tickets/${id}/edit`, { method: 'PATCH', body: JSON.stringify(payload) });
-    $('#modal-report-edit').classList.add('hidden');
-    showToast('Chamado editado com sucesso.', 'success');
+    await returnEditDialog(dialog, `Chamado #${id} atualizado (${payload.title}).`);
     await loadData();
   } catch (err) {
     $('#report-edit-error').textContent = err.message;
@@ -758,7 +851,110 @@ function disconnectRealtime() {
   clearTimeout(sseReloadTimer);
 }
 
+const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+const logoEasing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const logoFlightEasing = 'cubic-bezier(0.4, 0, 0.2, 1)';
+let finishLogoFlight;
+let logoImpact;
+let panelFade;
+
+function flyLogo(target, origin, { duration = 700, coverPage = false, revealForm = false } = {}) {
+  finishLogoFlight?.();
+  logoImpact?.cancel();
+  if (motionPreference.matches || !target.animate || document.hidden) return;
+
+  const end = target.getBoundingClientRect();
+  if (!end.width) return;
+  const start = origin || {
+    left: (document.documentElement.clientWidth - 80) / 2,
+    top: (window.innerHeight - 80) / 2,
+    width: 80,
+    height: 80
+  };
+  const x = start.left + start.width / 2 - end.left - end.width / 2;
+  const y = start.top + start.height / 2 - end.top - end.height / 2;
+  const mark = target.cloneNode();
+  mark.removeAttribute('id');
+  mark.className = 'logo-flight-mark';
+  Object.assign(mark.style, {
+    left: `${end.left}px`,
+    top: `${end.top}px`,
+    width: `${end.width}px`,
+    height: `${end.height}px`,
+    borderRadius: getComputedStyle(target).borderRadius
+  });
+
+  const card = $('.login-card');
+  const form = $('#login-form');
+  let cover;
+  if (coverPage) {
+    cover = document.createElement('div');
+    cover.className = 'logo-flight-cover';
+    cover.setAttribute('aria-hidden', 'true');
+    document.body.append(cover);
+  }
+  if (revealForm) {
+    card.classList.remove('login-wave-in');
+    card.classList.add('login-wave-pending');
+    form.addEventListener('focusin', skip);
+    form.addEventListener('pointerdown', skip);
+  }
+  target.classList.add('logo-flight-target');
+  document.body.append(mark);
+
+  const delay = coverPage ? 140 : 0;
+  const flight = mark.animate([
+    { transform: `translate3d(${x}px, ${y}px, 0) scale(${start.width / end.width})` },
+    { transform: 'none' }
+  ], { delay, duration, easing: logoFlightEasing, fill: 'both' });
+  const fade = cover?.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: 500, delay, easing: logoFlightEasing, fill: 'both'
+  });
+
+  function finish(landed) {
+    finishLogoFlight = undefined;
+    flight.onfinish = null;
+    flight.cancel();
+    fade?.cancel();
+    mark.remove();
+    cover?.remove();
+    target.classList.remove('logo-flight-target');
+    card.classList.remove('login-wave-pending');
+    form.removeEventListener('focusin', skip);
+    form.removeEventListener('pointerdown', skip);
+    if (landed) {
+      logoImpact = target.animate([
+        { transform: 'scale(1)' },
+        { transform: 'scale(1.14)', boxShadow: '0 0 20px var(--primary-soft)', offset: 0.4 },
+        { transform: 'scale(1)' }
+      ], { duration: 240, easing: logoEasing });
+      if (revealForm) card.classList.add('login-wave-in');
+    }
+  }
+
+  function skip() { finish(false); }
+  finishLogoFlight = skip;
+  flight.onfinish = () => finish(true);
+}
+
+window.addEventListener('resize', () => finishLogoFlight?.());
+window.addEventListener('scroll', () => finishLogoFlight?.(), { passive: true });
+motionPreference.addEventListener('change', () => {
+  finishLogoFlight?.();
+  logoImpact?.cancel();
+  if (motionPreference.matches && panelFade?.playState === 'running') panelFade.finish();
+  if (motionPreference.matches) {
+    editDialog?.flight?.finish();
+    editDialog?.scrim?.finish();
+  }
+});
+
 function logout() {
+  finishLogoFlight?.();
+  logoImpact?.cancel();
+  panelFade?.cancel();
+  if (editDialog) hideEditDialog(editDialog, false);
+  $('.login-card').classList.remove('login-wave-in');
   localStorage.removeItem('smoti_token');
   localStorage.removeItem('smoti_user');
   state.token = '';
@@ -768,11 +964,14 @@ function logout() {
   $('#login-screen').classList.remove('hidden');
 }
 
-function enterApp() {
+function enterApp(origin) {
+  finishLogoFlight?.();
   $('#login-screen').classList.add('hidden');
   $('#app-shell').classList.remove('hidden');
   $('#user-badge').textContent = `${state.user.name} (${roleLabel(state.user.role)})`;
   $$('.manager-only').forEach((el) => el.classList.toggle('hidden', !isManager()));
+  if ($('.tab.active').classList.contains('hidden')) selectPanel($('#aba-mapa'), false);
+  if (origin) flyLogo($('#header-logo'), origin);
   initMap();
   setTimeout(() => state.map && state.map.invalidateSize(), 150);
   loadData();
@@ -782,6 +981,11 @@ function enterApp() {
 // EVENT LISTENERS
 $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const submit = e.submitter || e.currentTarget.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  finishLogoFlight?.();
+  logoImpact?.cancel();
+  submit.disabled = true;
   $('#login-error').classList.add('hidden');
   try {
     const res = await fetch('/api/login', {
@@ -798,25 +1002,82 @@ $('#login-form').addEventListener('submit', async (e) => {
     state.user = data.user;
     localStorage.setItem('smoti_token', data.token);
     localStorage.setItem('smoti_user', JSON.stringify(data.user));
-    enterApp();
+    enterApp($('#login-logo').getBoundingClientRect());
   } catch (err) {
     $('#login-error').textContent = err.message;
     $('#login-error').classList.remove('hidden');
+  } finally {
+    submit.disabled = false;
   }
 });
 
-$('#btn-logout').addEventListener('click', logout);
+$('#btn-logout').addEventListener('click', () => {
+  const origin = $('#header-logo').getBoundingClientRect();
+  logout();
+  flyLogo($('#login-logo'), origin, { duration: 360, revealForm: true });
+});
 
-$$('.tab').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    $$('.tab').forEach((b) => b.classList.remove('active'));
-    $$('.tab-panel').forEach((p) => p.classList.remove('active'));
-    btn.classList.add('active');
-    $(`#tab-${btn.dataset.tab}`).classList.add('active');
-    if (btn.dataset.tab === 'mapa' && state.map) {
-      setTimeout(() => state.map.invalidateSize(), 100);
+async function selectPanel(button, animate = true) {
+  if (button.classList.contains('hidden')) return;
+  const previousButton = $('.tab.active');
+  const previous = $('.tab-panel.active');
+  const next = document.getElementById(button.getAttribute('aria-controls'));
+  const fade = animate && !motionPreference.matches && !document.hidden && previous.animate;
+  const opacity = fade ? getComputedStyle(previous).opacity : 1;
+  panelFade?.cancel();
+  if (button === previousButton) return;
+
+  if (fade) {
+    const outgoing = previous.animate([{ opacity }, { opacity: 0 }], {
+      duration: 90, easing: 'ease-in', fill: 'forwards'
+    });
+    panelFade = outgoing;
+    try {
+      await outgoing.finished;
+    } catch {
+      return;
     }
-  });
+    if (panelFade !== outgoing) return;
+  }
+
+  if (previous.contains(document.activeElement)) button.focus();
+  previousButton.classList.remove('active');
+  previousButton.setAttribute('aria-selected', 'false');
+  previousButton.tabIndex = -1;
+  previous.classList.remove('active');
+  button.classList.add('active');
+  button.setAttribute('aria-selected', 'true');
+  button.tabIndex = 0;
+  next.classList.add('active');
+  panelFade?.cancel();
+
+  if (fade && !motionPreference.matches) {
+    panelFade = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, easing: 'ease-out' });
+  }
+  if (button.dataset.tab === 'mapa' && state.map) {
+    requestAnimationFrame(() => {
+      if (next.classList.contains('active')) state.map.invalidateSize();
+    });
+  }
+}
+
+const tabs = $('.tabs');
+$$('.tab').forEach((button) => button.addEventListener('click', () => selectPanel(button)));
+tabs.addEventListener('keydown', (event) => {
+  const visible = $$('.tab:not(.hidden)');
+  const current = visible.indexOf(event.target);
+  if (current === -1) return;
+  let next;
+  switch (event.key) {
+    case 'ArrowRight': next = visible[(current + 1) % visible.length]; break;
+    case 'ArrowLeft': next = visible[(current - 1 + visible.length) % visible.length]; break;
+    case 'Home': next = visible[0]; break;
+    case 'End': next = visible.at(-1); break;
+    default: return;
+  }
+  event.preventDefault();
+  next.focus();
+  selectPanel(next);
 });
 
 $$('.pill').forEach((pill) => {
@@ -834,7 +1095,35 @@ $('#asset-search').addEventListener('input', (e) => {
 });
 
 $$('[data-close]').forEach((btn) => {
-  btn.addEventListener('click', () => $(`#${btn.dataset.close}`).classList.add('hidden'));
+  btn.addEventListener('click', () => {
+    const modal = document.getElementById(btn.dataset.close);
+    if (editDialog?.modal === modal) returnEditDialog(editDialog);
+    else modal.classList.add('hidden');
+  });
+});
+
+document.addEventListener('keydown', (event) => {
+  const dialog = editDialog;
+  if (!dialog) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (!formSubmitting.has(dialog.form.id)) returnEditDialog(dialog);
+  }
+  if (event.key !== 'Tab') return;
+  const controls = Array.from(dialog.card.querySelectorAll('button, input, select, textarea, a[href]'))
+    .filter((el) => !el.disabled && el.getClientRects().length);
+  const first = controls[0];
+  const last = controls.at(-1);
+  const focused = document.activeElement;
+  if (dialog.closing || !first) {
+    event.preventDefault();
+  } else if (event.shiftKey && (focused === first || !controls.includes(focused))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && (focused === last || !controls.includes(focused))) {
+    event.preventDefault();
+    first.focus();
+  }
 });
 
 $('#btn-new-asset').addEventListener('click', () => openAssetModal());
@@ -851,6 +1140,7 @@ $('#btn-asset-gps').addEventListener('click', async () => {
 });
 
 $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[type="submit"]', async (e) => {
+  const dialog = editDialog;
   const editingCid = $('#asset-edit-cid').value;
   const editingId = $('#asset-edit-id').value;
   // Editar reusa o MESMO client_id — o upsert do servidor já sabe atualizar em vez de
@@ -870,25 +1160,43 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
     notes: $('#asset-notes').value.trim()
   };
 
-  $('#modal-asset').classList.add('hidden');
-  e.target.reset();
+  $('#asset-error').classList.add('hidden');
+  if (!dialog) {
+    $('#modal-asset').classList.add('hidden');
+    e.target.reset();
+  }
 
   if (navigator.onLine) {
     try {
       await api('/api/assets', { method: 'POST', body: JSON.stringify(payload) });
+      if (dialog) {
+        await returnEditDialog(dialog, `Ponto ${payload.code} atualizado (${payload.name}).`);
+        e.target.reset();
+      }
       await loadData();
       return;
-    } catch {}
+    } catch (err) {
+      if (dialog && editDialog !== dialog) return;
+      if (dialog && err.status) {
+        $('#asset-error').textContent = err.message;
+        $('#asset-error').classList.remove('hidden');
+        return;
+      }
+    }
   }
 
   OfflineSync.enqueue('asset', payload);
-  if (editingCid) {
-    const existing = state.assets.find((a) => a.client_id === editingCid);
+  if (editingId || editingCid) {
+    const existing = state.assets.find((a) => String(a.id) === editingId || (editingCid && a.client_id === editingCid));
     if (existing) Object.assign(existing, payload);
   } else {
     state.assets.unshift(payload);
   }
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
+  if (dialog) {
+    await returnEditDialog(dialog, `Ponto ${payload.code} salvo neste aparelho. A edição aguarda sincronização.`, 'warning');
+    e.target.reset();
+  }
   renderAll();
 }));
 
@@ -992,7 +1300,7 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
 }));
 
 // EQUIPE (TECNICOS)
-window.openTecnicoModal = (id) => {
+window.openTecnicoModal = (id, trigger) => {
   const tech = id ? state.techsAdmin.find((t) => t.id === id) : null;
   $('#tecnico-error').classList.add('hidden');
   $('#tecnico-id').value = tech ? tech.id : '';
@@ -1004,7 +1312,8 @@ window.openTecnicoModal = (id) => {
   $('#tecnico-active').checked = tech ? Boolean(tech.active) : true;
   $('#tecnico-active-wrap').classList.toggle('hidden', !tech);
   $('#modal-tecnico-title').textContent = tech ? 'Editar Técnico' : 'Novo Técnico';
-  $('#modal-tecnico').classList.remove('hidden');
+  if (tech) showEditDialog('modal-tecnico', trigger);
+  else $('#modal-tecnico').classList.remove('hidden');
 };
 
 window.toggleTecnicoActive = async (id, nextActive) => {
@@ -1019,6 +1328,7 @@ window.toggleTecnicoActive = async (id, nextActive) => {
 $('#btn-new-tecnico').addEventListener('click', () => openTecnicoModal());
 
 $('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'button[type="submit"]', async (e) => {
+  const dialog = editDialog;
   const id = $('#tecnico-id').value;
   const name = $('#tecnico-name').value.trim();
   const username = $('#tecnico-username').value.trim();
@@ -1030,11 +1340,12 @@ $('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'butto
       const payload = { name, username, active: $('#tecnico-active').checked };
       if (password) payload.password = password;
       await api(`/api/technicians/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      await returnEditDialog(dialog, `Técnico ${name} atualizado.`);
     } else {
       if (!password) throw new Error('Defina uma senha para o novo técnico');
       await api('/api/technicians', { method: 'POST', body: JSON.stringify({ name, username, password }) });
+      $('#modal-tecnico').classList.add('hidden');
     }
-    $('#modal-tecnico').classList.add('hidden');
     await loadData();
   } catch (err) {
     $('#tecnico-error').textContent = err.message;
@@ -1043,7 +1354,7 @@ $('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'butto
 }));
 
 // MATERIAIS
-window.openMaterialModal = (id) => {
+window.openMaterialModal = (id, trigger) => {
   const mat = id ? state.materials.find((m) => m.id === id) : null;
   $('#material-error').classList.add('hidden');
   $('#material-id').value = mat ? mat.id : '';
@@ -1053,7 +1364,8 @@ window.openMaterialModal = (id) => {
   $('#material-active').checked = mat ? mat.active !== false : true;
   $('#material-active-wrap').classList.toggle('hidden', !mat);
   $('#modal-material-title').textContent = mat ? 'Editar Material' : 'Novo Material';
-  $('#modal-material').classList.remove('hidden');
+  if (mat) showEditDialog('modal-material', trigger);
+  else $('#modal-material').classList.remove('hidden');
 };
 
 window.toggleMaterialActive = async (id, nextActive) => {
@@ -1068,6 +1380,7 @@ window.toggleMaterialActive = async (id, nextActive) => {
 $('#btn-new-material').addEventListener('click', () => openMaterialModal());
 
 $('#form-material').addEventListener('submit', guardSubmit('form-material', 'button[type="submit"]', async (e) => {
+  const dialog = editDialog;
   const id = $('#material-id').value;
   const name = $('#material-name').value.trim();
   const unit = $('#material-unit').value.trim();
@@ -1081,10 +1394,11 @@ $('#form-material').addEventListener('submit', guardSubmit('form-material', 'but
         method: 'PATCH',
         body: JSON.stringify({ name, unit, stock_quantity, active: $('#material-active').checked })
       });
+      await returnEditDialog(dialog, `Material ${name} atualizado.`);
     } else {
       await api('/api/materials', { method: 'POST', body: JSON.stringify({ name, unit, stock_quantity }) });
+      $('#modal-material').classList.add('hidden');
     }
-    $('#modal-material').classList.add('hidden');
     await loadData();
   } catch (err) {
     $('#material-error').textContent = err.message;
@@ -1232,4 +1546,6 @@ $('#ticket-street').addEventListener('change', () => {
 
 if (state.token && state.user) {
   enterApp();
+} else if (!$('#login-form').contains(document.activeElement)) {
+  flyLogo($('#login-logo'), null, { duration: 760, coverPage: true, revealForm: true });
 }

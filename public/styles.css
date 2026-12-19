@@ -37,6 +37,7 @@
 
   --shadow-card: 0 1px 0 rgba(0, 0, 0, 0.2);
   --shadow-float: 0 24px 60px rgba(2, 5, 14, 0.55);
+  --modal-scrim: rgba(4, 7, 16, 0.78);
 }
 
 * { box-sizing: border-box; }
@@ -141,14 +142,15 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 .toast.toast-error { border-left-color: var(--danger); }
 .toast.toast-warning { border-left-color: var(--primary); }
 .toast-icon { flex-shrink: 0; margin-top: 1px; }
-.toast-close { background: none; border: none; color: var(--muted); cursor: pointer; margin-left: auto; font-size: 1rem; line-height: 1; padding: 0 2px; }
+.toast-message { align-self: center; overflow-wrap: anywhere; }
+.toast-close { background: none; border: none; color: var(--muted); cursor: pointer; margin-left: auto; font-size: 1rem; line-height: 1; min-width: 44px; min-height: 44px; flex: none; }
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @media (max-width: 640px) {
-  .toast-container { left: 10px; right: 10px; top: 10px; align-items: stretch; }
-  .toast { max-width: none; }
+  .toast-container { left: 10px; right: 10px; top: 10px; }
+  .toast { max-width: 320px; }
 }
 
 /* LOGIN */
@@ -177,7 +179,7 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   gap: 14px;
   margin-bottom: 26px;
 }
-.brand-badge img { border-radius: 12px; }
+.brand-badge img { border-radius: 12px; flex: none; }
 .brand-badge h1 {
   font-size: 1.28rem;
   margin: 0;
@@ -202,6 +204,32 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   border-radius: 4px;
   font-family: var(--font-body);
   font-size: 0.92em;
+}
+.login-card :is(input, button) { min-height: 44px; }
+
+/* A logo em voo ocupa as coordenadas do destino, sem alterar o layout. */
+.logo-flight-mark, .logo-flight-cover {
+  position: fixed;
+  z-index: 4000;
+  pointer-events: none;
+}
+.logo-flight-cover { inset: 0; background: var(--bg); }
+.logo-flight-mark { max-width: none; }
+.logo-flight-target { opacity: 0; }
+
+.login-wave-pending :is(.brand-badge > div, .login-hint),
+.login-wave-pending #login-form { opacity: 0; }
+.login-wave-in #login-form > :is(label, button) {
+  animation: login-wave-in 400ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.login-wave-in #login-form > :nth-child(2) { animation-delay: 70ms; }
+.login-wave-in #login-form > button { animation-delay: 140ms; }
+.login-wave-in:focus-within #login-form > :is(label, button) { animation: none; }
+
+@keyframes login-wave-in {
+  0% { opacity: 0; transform: translateY(12px) scale(0.98); }
+  65% { opacity: 1; transform: translateY(-3px) scale(1.01); }
+  100% { opacity: 1; transform: none; }
 }
 
 /* FORMS & BUTTONS */
@@ -261,9 +289,10 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   z-index: 500;
 }
 .topbar-left { display: flex; align-items: center; gap: 11px; }
-.topbar-left img { border-radius: 9px; }
+.topbar-left img { border-radius: 9px; flex: none; }
 .topbar-left strong { display: block; font-size: 1rem; font-family: var(--font-display); letter-spacing: -0.01em; }
 .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar-right .btn { min-height: 44px; min-width: 44px; }
 
 .role-pill, .net-pill {
   display: inline-block;
@@ -316,8 +345,11 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 }
 .tab {
   display: inline-flex;
+  position: relative;
   align-items: center;
   gap: 7px;
+  min-width: 44px;
+  min-height: 44px;
   background: transparent;
   border: none;
   color: var(--muted);
@@ -335,6 +367,7 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .tab:hover:not(.active) { background: var(--surface-2); }
 .tab.active { background: var(--primary-soft); color: var(--primary); }
 .tab.active svg { opacity: 1; }
+.tab:focus-visible { outline-offset: -2px; }
 
 /* MAIN */
 .main-content {
@@ -502,7 +535,7 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .modal {
   position: fixed;
   inset: 0;
-  background: rgba(4, 7, 16, 0.78);
+  background: var(--modal-scrim);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -523,6 +556,11 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   border-radius: var(--radius-lg);
   padding: 22px;
 }
+.edit-dialog { animation: none; }
+.edit-dialog .modal-card { overscroll-behavior: contain; }
+.edit-dialog :is(button, select, input:not([type="checkbox"]), .mat-item),
+[data-edit-origin] { min-height: 44px; }
+.edit-dialog .btn-close { min-width: 44px; }
 .modal-header {
   display: flex;
   justify-content: space-between;
@@ -592,7 +630,14 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   .kpi-strip { grid-template-columns: repeat(2, 1fr); }
   .row-2 { grid-template-columns: 1fr; }
   .map-box { height: 54vh; }
-  .tab span.tab-label { display: none; }
+  .tab-label {
+    position: absolute;
+    inset-block-start: 0;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 /* MATERIAIS — chips de toque grande */
