@@ -135,10 +135,15 @@ async function initDb() {
         lng DOUBLE PRECISION NOT NULL,
         status TEXT NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo', 'defeito', 'manutencao')),
         notes TEXT DEFAULT '',
+        pole_count INTEGER CHECK (pole_count IS NULL OR pole_count >= 0),
+        location_verified_at TIMESTAMPTZ,
         created_by INTEGER REFERENCES users(id),
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+
+      ALTER TABLE assets ADD COLUMN IF NOT EXISTS pole_count INTEGER CHECK (pole_count IS NULL OR pole_count >= 0);
+      ALTER TABLE assets ADD COLUMN IF NOT EXISTS location_verified_at TIMESTAMPTZ;
 
       CREATE TABLE IF NOT EXISTS tickets (
         id SERIAL PRIMARY KEY,
@@ -180,6 +185,13 @@ async function initDb() {
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
       ALTER TABLE materials ADD COLUMN IF NOT EXISTS stock_quantity NUMERIC;
+      CREATE TABLE IF NOT EXISTS expansion (
+        id SERIAL PRIMARY KEY,
+        street TEXT NOT NULL,
+        neighborhood TEXT NOT NULL DEFAULT '',
+        planned INTEGER NOT NULL DEFAULT 0 CHECK (planned >= 0),
+        converted INTEGER NOT NULL DEFAULT 0 CHECK (converted >= 0 AND converted <= planned)
+      );
       CREATE TABLE IF NOT EXISTS app_data_migrations (
         name TEXT PRIMARY KEY
       );
@@ -192,6 +204,7 @@ async function initDb() {
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS last_edited_name TEXT DEFAULT '';
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS last_edited_at TIMESTAMPTZ;
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS materials_detail TEXT DEFAULT '';
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS repair_verified_at TIMESTAMPTZ;
     `);
 
     const { rows } = await pool.query('SELECT COUNT(*)::int AS count FROM users');
@@ -329,31 +342,36 @@ async function listAssets() {
 
 async function upsertAsset(data, userId) {
   const now = new Date().toISOString();
+  if (data.pole_count !== undefined && data.pole_count !== null && (!Number.isInteger(Number(data.pole_count)) || Number(data.pole_count) < 0)) {
+    throw new Error('Quantidade de postes inválida');
+  }
+  const poleCount = data.pole_count === undefined || data.pole_count === null ? null : Number(data.pole_count);
   if (USE_PG) {
     if (data.client_id) {
       // INSERT atômico com ON CONFLICT: evita criar dois pontos de mapa duplicados se a
       // mesma requisição (com o mesmo client_id) chegar duas vezes (retry de sincronização
       // ou duplo toque no botão de salvar).
       const insertRes = await pool.query(
-        `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes, pole_count, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          ON CONFLICT (client_id) DO NOTHING
          RETURNING *`,
-        [data.client_id, data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', userId]
+        [data.client_id, data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', poleCount, userId]
       );
       if (insertRes.rows[0]) return insertRes.rows[0];
 
       const { rows } = await pool.query(
-        `UPDATE assets SET type=$1, code=$2, name=$3, address=$4, neighborhood=$5, lat=$6, lng=$7, status=$8, notes=$9, updated_at=NOW()
-         WHERE client_id=$10 RETURNING *`,
-        [data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', data.client_id]
+        `UPDATE assets SET type=$1, code=$2, name=$3, address=$4, neighborhood=$5, lat=$6, lng=$7, status=$8, notes=$9,
+         pole_count=CASE WHEN $12 THEN $10 ELSE pole_count END, updated_at=NOW()
+         WHERE client_id=$11 RETURNING *`,
+        [data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', poleCount, data.client_id, data.pole_count !== undefined]
       );
       return rows[0];
     }
     const { rows } = await pool.query(
-      `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-      [data.client_id || null, data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', userId]
+      `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes, pole_count, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [data.client_id || null, data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', poleCount, userId]
     );
     return rows[0];
   }
@@ -372,6 +390,7 @@ async function upsertAsset(data, userId) {
       lng: data.lng ?? item.lng,
       status: data.status ?? item.status,
       notes: data.notes ?? item.notes,
+      pole_count: data.pole_count === undefined ? item.pole_count ?? null : poleCount,
       updated_at: now
     });
   } else {
@@ -387,6 +406,7 @@ async function upsertAsset(data, userId) {
       lng: Number(data.lng),
       status: data.status || 'ativo',
       notes: data.notes || '',
+      pole_count: poleCount,
       created_by: userId,
       created_at: now,
       updated_at: now
@@ -429,7 +449,7 @@ async function listTickets() {
 // materialsDetailJson: string JSON tipo '[{"name":"Fio","qty":50},...]'.
 // Material sem stock_quantity definido = não rastreado (não desconta, não avisa).
 // Retorna lista de avisos (ex: estoque ficou negativo) para o front mostrar ao usuário.
-async function decrementStockForDetail(materialsDetailJson) {
+async function decrementStockForDetail(materialsDetailJson, client = pool) {
   if (!materialsDetailJson) return [];
   let items;
   try {
@@ -444,11 +464,12 @@ async function decrementStockForDetail(materialsDetailJson) {
     const qty = Number(it.qty);
     if (!qty || qty <= 0) continue;
     if (USE_PG) {
-      const res = await pool.query('SELECT id, name, stock_quantity FROM materials WHERE lower(name) = lower($1)', [it.name]);
+      const res = await client.query(`UPDATE materials SET stock_quantity = stock_quantity - $2
+        WHERE id = (SELECT id FROM materials WHERE lower(name) = lower($1) ORDER BY id LIMIT 1)
+          AND stock_quantity IS NOT NULL RETURNING name, stock_quantity`, [it.name, qty]);
       const mat = res.rows[0];
       if (!mat || mat.stock_quantity === null) continue;
-      const newQty = Number(mat.stock_quantity) - qty;
-      await pool.query('UPDATE materials SET stock_quantity = $1 WHERE id = $2', [newQty, mat.id]);
+      const newQty = Number(mat.stock_quantity);
       if (newQty < 0) warnings.push(`${mat.name}: estoque ficou negativo (${newQty} ${''}) — ajuste o depósito`);
     } else {
       const localDb = loadLocalDb();
@@ -463,12 +484,37 @@ async function decrementStockForDetail(materialsDetailJson) {
   return warnings;
 }
 
-async function applyTicketUpdate(existing, data, assetId, now) {
+function repairDistance(a, b) {
+  if (!b || !Number.isFinite(b.lat) || !Number.isFinite(b.lng)) return Infinity;
+  const longitudeScale = Math.cos((a.lat + b.lat) * Math.PI / 360);
+  return Math.hypot(a.lat - b.lat, (a.lng - b.lng) * longitudeScale) * 111_320;
+}
+
+function validatedRepairPosition(existing, data, asset, user) {
+  const position = data.repair_position;
+  if (user.role !== 'tecnico' || Number(existing.assigned_to) !== Number(user.id)
+    || existing.status !== 'em_andamento' || data.status !== 'concluido' || !position) return null;
+  const { lat, lng, accuracy } = position;
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180
+    || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 25) return null;
+  const hasReference = Boolean(asset || (Number.isFinite(existing.lat) && Number.isFinite(existing.lng)));
+  if (hasReference && Math.min(repairDistance(position, existing), repairDistance(position, asset)) > 100) return null;
+  return position;
+}
+
+function canAdjustStreet(position, asset) {
+  return position && asset?.type === 'poste' && !asset.location_verified_at && repairDistance(position, asset) <= 100;
+}
+
+async function applyTicketUpdate(existing, data, assetId, now, user, client) {
   const status = data.status || existing.status;
   const startedAt = status === 'em_andamento' && !existing.started_at ? now : existing.started_at;
   const completedAt = status === 'concluido' && !existing.completed_at ? now : existing.completed_at;
   const justCompleted = status === 'concluido' && existing.status !== 'concluido';
-  const { rows } = await pool.query(
+  const asset = assetId && data.repair_position
+    ? (await client.query('SELECT id, type, lat, lng, location_verified_at FROM assets WHERE id = $1', [assetId])).rows[0] : null;
+  const repair = validatedRepairPosition(existing, data, asset, user);
+  const { rows } = await client.query(
     `UPDATE tickets SET
       title = COALESCE($1, title),
       address = COALESCE($2, address),
@@ -487,7 +533,8 @@ async function applyTicketUpdate(existing, data, assetId, now) {
       reported_by_name = COALESCE($15, reported_by_name),
       materials_detail = COALESCE($16, materials_detail),
       lat = COALESCE($17, lat),
-      lng = COALESCE($18, lng)
+      lng = COALESCE($18, lng),
+      repair_verified_at = COALESCE($20, repair_verified_at)
      WHERE id = $19 RETURNING *`,
     [
       data.title ?? null,
@@ -506,21 +553,47 @@ async function applyTicketUpdate(existing, data, assetId, now) {
       data.reported_by_type ?? null,
       data.reported_by_name ?? null,
       data.materials_detail ?? null,
-      data.lat ?? null,
-      data.lng ?? null,
-      existing.id
+      repair?.lat ?? data.lat ?? null,
+      repair?.lng ?? data.lng ?? null,
+      existing.id,
+      repair ? now : null
     ]
   );
   if (assetId && status === 'concluido') {
-    await pool.query("UPDATE assets SET status = 'ativo', updated_at = NOW() WHERE id = $1", [assetId]);
+    await client.query("UPDATE assets SET status = 'ativo', updated_at = NOW() WHERE id = $1", [assetId]);
+    if (canAdjustStreet(repair, asset)) {
+      await client.query(`UPDATE assets SET lat=$1, lng=$2, location_verified_at=$3
+        WHERE id=$4 AND location_verified_at IS NULL AND type='poste' AND lat=$5 AND lng=$6`,
+      [repair.lat, repair.lng, now, asset.id, asset.lat, asset.lng]);
+    }
   } else if (assetId && status === 'em_andamento') {
-    await pool.query("UPDATE assets SET status = 'manutencao', updated_at = NOW() WHERE id = $1", [assetId]);
+    await client.query("UPDATE assets SET status = 'manutencao', updated_at = NOW() WHERE id = $1", [assetId]);
   }
   let stockWarnings = [];
   if (justCompleted) {
-    stockWarnings = await decrementStockForDetail(data.materials_detail ?? existing.materials_detail);
+    stockWarnings = await decrementStockForDetail(data.materials_detail ?? existing.materials_detail, client);
   }
   return { ...rows[0], stock_warnings: stockWarnings };
+}
+
+async function updatePostgresTicket(data, assetId, now, user) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = data.id
+      ? await client.query('SELECT * FROM tickets WHERE id = $1 FOR UPDATE', [data.id])
+      : await client.query('SELECT * FROM tickets WHERE client_id = $1 FOR UPDATE', [data.client_id]);
+    const existing = rows[0];
+    if (!existing) throw new Error('Chamado não encontrado');
+    const updated = await applyTicketUpdate(existing, data, assetId || existing.asset_id, now, user, client);
+    await client.query('COMMIT');
+    return updated;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function acceptTicket({ id, client_id }, user) {
@@ -586,10 +659,7 @@ async function upsertTicket(data, user) {
     // concluindo o chamado). A linha já existe com certeza, não há criação envolvida
     // e portanto não há risco de duplicidade aqui.
     if (data.id) {
-      const res = await pool.query('SELECT * FROM tickets WHERE id = $1', [data.id]);
-      const existing = res.rows[0];
-      if (!existing) throw new Error('Chamado não encontrado');
-      return applyTicketUpdate(existing, data, assetId || existing.asset_id, now);
+      return updatePostgresTicket(data, assetId, now, user);
     }
 
     // Caminho 2: criação (ou reenvio) de um chamado identificado por client_id.
@@ -630,9 +700,7 @@ async function upsertTicket(data, user) {
       }
       // Conflito: já existe um chamado com esse client_id (reenvio/retry). Trata como
       // atualização em vez de criar uma segunda linha.
-      const res = await pool.query('SELECT * FROM tickets WHERE client_id = $1', [data.client_id]);
-      const existing = res.rows[0];
-      return applyTicketUpdate(existing, data, assetId || existing.asset_id, now);
+      return updatePostgresTicket(data, assetId, now, user);
     }
 
     throw new Error('Chamado precisa de id ou client_id');
@@ -654,6 +722,7 @@ async function upsertTicket(data, user) {
     if (!asset && item.asset_id) asset = db.assets.find((a) => a.id === item.asset_id);
     const nextStatus = data.status || item.status;
     const justCompleted = nextStatus === 'concluido' && item.status !== 'concluido';
+    const repair = validatedRepairPosition(item, data, asset, user);
     if (nextStatus === 'em_andamento' && !item.started_at) item.started_at = now;
     if (nextStatus === 'concluido' && !item.completed_at) item.completed_at = now;
     Object.assign(item, {
@@ -671,12 +740,18 @@ async function upsertTicket(data, user) {
       photo_after: data.photo_after ?? item.photo_after,
       reported_by_type: data.reported_by_type ?? item.reported_by_type,
       reported_by_name: data.reported_by_name ?? item.reported_by_name,
-      lat: data.lat ?? item.lat,
-      lng: data.lng ?? item.lng
+      lat: repair?.lat ?? data.lat ?? item.lat,
+      lng: repair?.lng ?? data.lng ?? item.lng,
+      repair_verified_at: repair ? now : item.repair_verified_at
     });
     if (asset) {
       asset.status = nextStatus === 'concluido' ? 'ativo' : nextStatus === 'em_andamento' ? 'manutencao' : 'defeito';
       asset.updated_at = now;
+      if (canAdjustStreet(repair, asset)) {
+        asset.lat = repair.lat;
+        asset.lng = repair.lng;
+        asset.location_verified_at = now;
+      }
     }
     saveLocalDb(db);
     const stockWarnings = justCompleted ? await decrementStockForDetail(data.materials_detail ?? item.materials_detail) : [];
@@ -862,6 +937,53 @@ async function updateMaterial(id, data) {
   return item;
 }
 
+async function listExpansion() {
+  if (USE_PG) {
+    const { rows } = await pool.query('SELECT id, street, neighborhood, planned, converted FROM expansion ORDER BY street, neighborhood, id');
+    return rows;
+  }
+  return loadLocalDb().expansion || [];
+}
+
+async function createExpansion(data) {
+  const entry = validateExpansion(data);
+  if (USE_PG) {
+    const { rows } = await pool.query('INSERT INTO expansion (street, neighborhood, planned, converted) VALUES ($1,$2,$3,$4) RETURNING id, street, neighborhood, planned, converted', [entry.street, entry.neighborhood, entry.planned, entry.converted]);
+    return rows[0];
+  }
+  const db = loadLocalDb();
+  db.expansion ||= [];
+  db.seq.expansion ||= 1;
+  const saved = { id: db.seq.expansion++, ...entry };
+  db.expansion.push(saved);
+  saveLocalDb(db);
+  return saved;
+}
+
+function validateExpansion(data) {
+  const street = String(data.street || '').trim();
+  const neighborhood = String(data.neighborhood || '').trim();
+  const planned = Number(data.planned);
+  const converted = Number(data.converted);
+  if (!street || !Number.isInteger(planned) || planned < 0 || !Number.isInteger(converted) || converted < 0 || converted > planned) throw new Error('Dados de ampliação inválidos');
+  return { street, neighborhood, planned, converted };
+}
+
+async function updateExpansion(id, data) {
+  const current = (await listExpansion()).find((entry) => Number(entry.id) === Number(id));
+  if (!current) return null;
+  const entry = validateExpansion({ ...current, ...data });
+  if (USE_PG) {
+    const { rows } = await pool.query('UPDATE expansion SET street=$1, neighborhood=$2, planned=$3, converted=$4 WHERE id=$5 RETURNING id, street, neighborhood, planned, converted', [entry.street, entry.neighborhood, entry.planned, entry.converted, id]);
+    return rows[0] || null;
+  }
+  const db = loadLocalDb();
+  const index = db.expansion.findIndex((item) => Number(item.id) === Number(id));
+  db.expansion[index] = { id: db.expansion[index].id, ...entry };
+  saveLocalDb(db);
+  return db.expansion[index];
+}
+
 // Recusa de chamado: volta pro status "aberto", desatribui o técnico, e registra
 // motivo + quem recusou + quando. Guarda só a ÚLTIMA recusa (não um histórico completo
 // de N recusas) — limitação deliberada para manter o escopo administrável; se precisar
@@ -968,6 +1090,9 @@ module.exports = {
   listMaterials,
   createMaterial,
   updateMaterial,
+  listExpansion,
+  createExpansion,
+  updateExpansion,
   rejectTicket,
   editTicketFields
 };

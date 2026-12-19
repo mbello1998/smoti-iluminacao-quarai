@@ -209,6 +209,28 @@ app.patch('/api/materials/:id', authMiddleware, requireManager, async (req, res)
   }
 });
 
+app.get('/api/expansion', authMiddleware, async (req, res) => {
+  try { res.json(await db.listExpansion()); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/expansion', authMiddleware, requireManager, async (req, res) => {
+  try {
+    const entry = await db.createExpansion(req.body || {});
+    broadcast('expansion', {});
+    res.status(201).json(entry);
+  } catch (err) { res.status(400).json({ error: err.message }); }
+});
+
+app.patch('/api/expansion/:id', authMiddleware, requireManager, async (req, res) => {
+  try {
+    const entry = await db.updateExpansion(req.params.id, req.body || {});
+    if (!entry) return res.status(404).json({ error: 'Registro não encontrado' });
+    broadcast('expansion', {});
+    res.json(entry);
+  } catch (err) { res.status(400).json({ error: err.message }); }
+});
+
 app.get('/api/tickets', authMiddleware, async (req, res) => {
   try {
     res.json(await db.listTickets());
@@ -242,6 +264,9 @@ app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
       if (body.status === 'concluido' && !await db.canFinishTicket(body, req.user.id)) {
         return res.status(409).json({ error: 'Este atendimento não está atribuído à sua conta' });
       }
+      if (body.repair_position && !await db.findActiveUserById(req.user.id)) {
+        return res.status(403).json({ error: 'Conta de técnico indisponível' });
+      }
       const allowed = {
         id: body.id,
         status: body.status,
@@ -250,7 +275,8 @@ app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
         materials_detail: body.materials_detail,
         photo_after: body.photo_after,
         lat: body.lat,
-        lng: body.lng
+        lng: body.lng,
+        repair_position: body.repair_position
       };
       const ticket = await db.upsertTicket(allowed, req.user);
       liveTeam.reconcileTicket(ticket);
@@ -331,7 +357,8 @@ app.post('/api/sync', authMiddleware, async (req, res) => {
             materials_detail: t.materials_detail,
             photo_after: t.photo_after,
             lat: t.lat,
-            lng: t.lng
+            lng: t.lng,
+            repair_position: t.repair_position
           },
           req.user
         ));

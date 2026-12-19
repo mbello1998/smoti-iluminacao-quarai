@@ -14,7 +14,7 @@ test('apenas um técnico assume o chamado e o ponto acompanha a conclusão', asy
   fs.mkdirSync(path.dirname(databasePath));
   fs.copyFileSync(path.join(__dirname, '..', 'src', 'db.js'), modulePath);
   fs.writeFileSync(databasePath, JSON.stringify({
-    users: [], materials: [], seq: {}, assets: [{ id: 1, status: 'defeito' }],
+    users: [], materials: [], seq: { tickets: 9 }, assets: [{ id: 1, type: 'poste', status: 'defeito', lat: -30.387, lng: -56.451, pole_count: 3 }],
     tickets: [{ id: 8, asset_id: 1, status: 'aberto', assigned_to: 4 }]
   }));
   t.after(() => {
@@ -41,7 +41,7 @@ test('apenas um técnico assume o chamado e o ponto acompanha a conclusão', asy
     if (bootstrapPassword) process.env.SMOTI_BOOTSTRAP_PASSWORD = bootstrapPassword;
     else delete process.env.SMOTI_BOOTSTRAP_PASSWORD;
   }
-  const carlos = { id: 3, name: 'Carlos' };
+  const carlos = { id: 3, name: 'Carlos', role: 'tecnico' };
   const joao = { id: 4, name: 'João' };
   const [accepted, conflict] = await Promise.all([db.acceptTicket({ id: 8 }, carlos), db.acceptTicket({ id: 8 }, joao)]);
   assert.equal(accepted.assigned_to, carlos.id);
@@ -52,7 +52,23 @@ test('apenas um técnico assume o chamado e o ponto acompanha a conclusão', asy
   assert.equal(await db.canFinishTicket({ id: 8 }, joao.id), false);
   assert.equal((await db.listAssets())[0].status, 'manutencao');
 
-  await db.upsertTicket({ id: 8, status: 'concluido' }, carlos);
+  const far = { lat: -30.395, lng: -56.46, accuracy: 8 };
+  const completedFar = await db.upsertTicket({ id: 8, status: 'concluido', repair_position: far }, carlos);
   assert.equal(await db.hasActiveTicket(8, carlos.id), false);
+  assert.equal(completedFar.repair_verified_at, undefined);
   assert.equal((await db.listAssets())[0].status, 'ativo');
+  assert.equal((await db.listAssets())[0].lat, -30.387);
+
+  const next = await db.upsertTicket({ title: 'Rua com retorno', asset_id: 1, client_id: 'retorno' }, { id: 1, role: 'chefe' });
+  await db.acceptTicket({ id: next.id }, carlos);
+  const nearby = { lat: -30.3871, lng: -56.4511, accuracy: 8 };
+  const complete = await db.upsertTicket({ id: next.id, status: 'concluido', repair_position: nearby }, carlos);
+  assert.ok(complete.repair_verified_at);
+  const asset = (await db.listAssets())[0];
+  assert.equal(asset.location_verified_at, complete.repair_verified_at);
+  assert.equal(asset.lat, nearby.lat);
+  assert.equal(asset.pole_count, 3);
+
+  await db.upsertTicket({ id: next.id, status: 'concluido', repair_position: { ...nearby, lat: -30.3872 } }, carlos);
+  assert.equal((await db.listAssets())[0].lat, nearby.lat);
 });
