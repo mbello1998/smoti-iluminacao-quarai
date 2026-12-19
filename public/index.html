@@ -48,7 +48,7 @@
       <div class="topbar-left">
         <img id="header-logo" src="/icons/icon.svg" alt="" width="32" height="32" />
         <div>
-          <strong>SMOTI Quaraí</strong>
+          <h1 class="topbar-title">SMOTI Quaraí</h1>
           <span id="user-badge" class="role-pill">Chefe</span>
         </div>
       </div>
@@ -61,7 +61,7 @@
       </div>
     </header>
 
-    <section class="kpi-strip" id="kpi-strip">
+    <section class="kpi-strip" id="kpi-strip" aria-label="Indicadores de chamados">
       <div class="kpi-card">
         <span class="kpi-label">Em Andamento</span>
         <strong class="kpi-value text-amber" id="kpi-andamento">0</strong>
@@ -80,6 +80,7 @@
       </div>
     </section>
 
+    <nav aria-label="Navegação do painel">
     <div class="tabs" role="tablist" aria-label="Painel">
       <button class="tab active" id="aba-mapa" data-tab="mapa" role="tab" aria-controls="tab-mapa" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3z"/><path d="M9 7v13M15 4v13"/></svg><span class="tab-label">Mapa</span></button>
       <button class="tab" id="aba-chamados" data-tab="chamados" role="tab" aria-controls="tab-chamados" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="tab-label">Chamados</span></button>
@@ -88,6 +89,7 @@
       <button class="tab manager-only" id="aba-equipe" data-tab="equipe" role="tab" aria-controls="tab-equipe" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg><span class="tab-label">Equipe</span></button>
       <button class="tab manager-only" id="aba-materiais" data-tab="materiais" role="tab" aria-controls="tab-materiais" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg><span class="tab-label">Materiais</span></button>
     </div>
+    </nav>
 
     <main class="main-content">
       <!-- TAB: MAPA -->
@@ -107,6 +109,7 @@
 
       <!-- TAB: CHAMADOS -->
       <section id="tab-chamados" class="tab-panel" role="tabpanel" aria-labelledby="aba-chamados">
+        <h2 class="visually-hidden">Chamados</h2>
         <div class="panel-header">
           <div class="filter-pills">
             <button type="button" class="pill active" data-filter="todos" aria-pressed="true">Todos</button>
@@ -166,11 +169,44 @@
 
       <!-- TAB: MATERIAIS -->
       <section id="tab-materiais" class="tab-panel" role="tabpanel" aria-labelledby="aba-materiais">
-        <div class="panel-header">
-          <h3 class="panel-title">Catálogo de Materiais</h3>
-          <button type="button" id="btn-new-material" class="btn btn-primary btn-sm" data-dialog-origin="novo-material">+ Novo Material</button>
+        <div class="panel-header catalog-header">
+          <h2>Catálogo de materiais</h2>
+          <button type="button" id="btn-new-material" class="btn btn-primary" data-dialog-origin="novo-material">+ Novo material</button>
         </div>
-        <div id="materiais-list" class="cards-grid"></div>
+        <dl class="catalog-summary" aria-label="Resumo do catálogo">
+          <div><dt>Materiais</dt><dd id="catalog-total">0</dd></div>
+          <div><dt>Ativos</dt><dd id="catalog-active">0</dd></div>
+          <div><dt>Sem estoque</dt><dd id="catalog-out">0</dd></div>
+        </dl>
+        <div class="catalog-filters">
+          <div class="field-block catalog-search">
+            <label for="catalog-search">Buscar material</label>
+            <input type="search" id="catalog-search" placeholder="Nome ou unidade" />
+          </div>
+          <div class="field-block">
+            <label for="catalog-status">Situação</label>
+            <select id="catalog-status">
+              <option value="">Todas</option>
+              <option value="active">Ativos</option>
+              <option value="inactive">Inativos</option>
+            </select>
+          </div>
+          <div class="field-block">
+            <label for="catalog-stock">Estoque</label>
+            <select id="catalog-stock">
+              <option value="">Todos</option>
+              <option value="available">Disponível</option>
+              <option value="out">Sem estoque</option>
+              <option value="untracked">Sem controle</option>
+            </select>
+          </div>
+        </div>
+        <div class="catalog-results">
+          <p id="catalog-count" role="status"></p>
+          <button type="button" id="catalog-reset" class="btn btn-ghost btn-sm hidden">Limpar filtros</button>
+        </div>
+        <p id="catalog-empty" class="catalog-empty hidden"></p>
+        <div id="materiais-list" class="cards-grid catalog-grid"></div>
       </section>
     </main>
   </div>
@@ -222,14 +258,23 @@
           </label>
         </div>
         <div class="row-2">
-          <label>
-            <span>Latitude</span>
-            <input type="number" step="any" id="asset-lat" required />
-          </label>
-          <label>
-            <span>Longitude</span>
-            <input type="number" step="any" id="asset-lng" required />
-          </label>
+          <div class="field-block">
+            <label for="asset-lat">Latitude</label>
+            <div class="coordinate-control">
+              <input type="number" step="any" id="asset-lat" data-limit="90" required />
+              <button type="button" class="btn coordinate-step" value="1" aria-label="Aumentar latitude" aria-controls="asset-lat"></button>
+              <button type="button" class="btn coordinate-step" value="-1" aria-label="Diminuir latitude" aria-controls="asset-lat"></button>
+            </div>
+          </div>
+          <div class="field-block">
+            <label for="asset-lng">Longitude</label>
+            <div class="coordinate-control">
+              <input type="number" step="any" id="asset-lng" data-limit="180" required />
+              <button type="button" class="btn coordinate-step" value="1" aria-label="Aumentar longitude" aria-controls="asset-lng"></button>
+              <button type="button" class="btn coordinate-step" value="-1" aria-label="Diminuir longitude" aria-controls="asset-lng"></button>
+            </div>
+          </div>
+          <output class="visually-hidden" id="coordinate-announcement" for="asset-lat asset-lng"></output>
         </div>
         <button type="button" id="btn-asset-gps" class="btn btn-ghost btn-sm">Usar meu GPS atual</button>
         <label>
@@ -237,7 +282,7 @@
           <textarea id="asset-notes" rows="2" placeholder="Lâmpada LED 100W, quadro trifásico..."></textarea>
         </label>
         <p id="asset-error" class="error-text hidden" role="alert"></p>
-        <button type="submit" id="btn-save-asset" class="btn btn-primary btn-full">Salvar Ponto</button>
+        <button type="submit" id="btn-save-asset" class="btn btn-primary btn-full" data-waiting-label="Salvando ponto…">Salvar Ponto</button>
       </form>
     </div>
   </div>
@@ -254,10 +299,12 @@
           <span>Local Mapeado (Poste / Prédio / Casa)</span>
           <select id="ticket-asset" required></select>
         </label>
-        <label>
-          <span>Título do Problema</span>
-          <input type="text" id="ticket-title" placeholder="Ex: Lâmpada queimada / Curto no quadro" required />
-        </label>
+        <div class="field-block writing-field">
+          <label for="ticket-title">Título do problema</label>
+          <input type="text" id="ticket-title" placeholder="Ex.: Lâmpada queimada" lang="pt-BR" spellcheck="true" required />
+          <div class="writing-suggestions hidden" role="group" aria-label="Sugestões para o título"></div>
+          <span class="visually-hidden" role="status"></span>
+        </div>
         <div class="row-2">
           <label class="autocomplete-wrap">
             <span>Bairro</span>
@@ -290,10 +337,12 @@
             <select id="ticket-tech"></select>
           </label>
         </div>
-        <label>
-          <span>Descrição</span>
-          <textarea id="ticket-desc" rows="2" placeholder="Detalhes do serviço..."></textarea>
-        </label>
+        <div class="field-block writing-field">
+          <label for="ticket-desc">Descrição</label>
+          <textarea id="ticket-desc" rows="2" placeholder="Detalhes do serviço..." lang="pt-BR" spellcheck="true"></textarea>
+          <div class="writing-suggestions hidden" role="group" aria-label="Sugestões para a descrição"></div>
+          <span class="visually-hidden" role="status"></span>
+        </div>
         <div class="row-2">
           <label>
             <span>Chamado feito por</span>
@@ -317,7 +366,7 @@
         </div>
         <img id="ticket-photo-preview" class="photo-preview hidden" alt="Prévia da foto do chamado" />
         <p id="ticket-error" class="error-text hidden" role="alert"></p>
-        <button type="submit" class="btn btn-primary btn-full">Registrar Chamado</button>
+        <button type="submit" class="btn btn-primary btn-full" data-waiting-label="Registrando chamado…">Registrar Chamado</button>
       </form>
     </div>
   </div>
@@ -336,11 +385,16 @@
           <span>O que foi feito no conserto?</span>
           <textarea id="resolve-notes" rows="2" placeholder="Ex: Troca de reator 400W e lâmpada vapor metálico" required></textarea>
         </label>
-        <div class="materials-box">
-          <span class="materials-title">Materiais Usados</span>
+        <fieldset class="materials-box">
+          <legend>Materiais usados</legend>
+          <label for="resolve-materials-search">Buscar no catálogo</label>
+          <input type="search" id="resolve-materials-search" placeholder="Nome do material" />
+          <p id="resolve-materials-count" class="materials-count" role="status"></p>
           <div class="materials-grid" id="materials-grid"></div>
-          <input type="text" id="resolve-materials-extra" placeholder="Outros materiais (ex: 2m cabo 6mm, disjuntor 20A)..." />
-        </div>
+          <p id="resolve-materials-empty" class="materials-count hidden"></p>
+          <label for="resolve-materials-extra">Outros materiais <span class="materials-optional">(opcional)</span></label>
+          <input type="text" id="resolve-materials-extra" placeholder="Ex.: 2 m de cabo 6 mm" />
+        </fieldset>
         <div class="field-block">
           <span class="field-label">Foto do local consertado</span>
           <label class="photo-drop" for="resolve-photo">
@@ -351,7 +405,7 @@
         </div>
         <img id="resolve-preview" class="photo-preview hidden" alt="Prévia da foto" />
         <p id="resolve-error" class="error-text hidden" role="alert"></p>
-        <button type="submit" class="btn btn-primary btn-full">Finalizar e Anexar Foto</button>
+        <button type="submit" class="btn btn-primary btn-full" data-waiting-label="Finalizando chamado…">Finalizar e Anexar Foto</button>
       </form>
     </div>
   </div>
@@ -484,7 +538,7 @@
           <input type="checkbox" id="material-active" checked /> Ativo (aparece na lista de materiais usados)
         </label>
         <p id="material-error" class="error-text hidden" role="alert"></p>
-        <button type="submit" class="btn btn-primary btn-full">Salvar Material</button>
+        <button type="submit" class="btn btn-primary btn-full" data-waiting-label="Salvando material…">Salvar Material</button>
       </form>
     </div>
   </div>
@@ -510,7 +564,7 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- LIGHTBOX: visualização ampliada de fotos (chamado/resolução) -->
-  <div id="lightbox" class="lightbox hidden" onclick="closeLightbox()">
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Foto ampliada" onclick="closeLightbox()">
     <button type="button" class="btn-close" aria-label="Fechar foto" onclick="event.stopPropagation(); closeLightbox()">&times;</button>
     <img id="lightbox-img" src="" alt="Foto ampliada" onclick="event.stopPropagation()" />
   </div>

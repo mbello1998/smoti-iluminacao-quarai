@@ -24,6 +24,7 @@ if ('serviceWorker' in navigator) {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const editIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg>';
+const materialQuantityFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 20 });
 const activateIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>';
 const deactivateIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>';
 
@@ -37,14 +38,24 @@ function guardSubmit(formId, submitBtnSelector, fn) {
     if (formSubmitting.has(formId)) return;
     formSubmitting.add(formId);
     const btn = submitBtnSelector ? e.target.querySelector(submitBtnSelector) : null;
+    const waitingLabel = btn?.dataset.waitingLabel;
+    const originalLabel = waitingLabel ? btn.textContent : '';
     const closeButtons = e.target.closest('.origin-dialog')?.querySelectorAll('[data-close]') || [];
     if (btn) btn.disabled = true;
+    if (waitingLabel) {
+      btn.textContent = waitingLabel;
+      btn.setAttribute('aria-busy', 'true');
+    }
     closeButtons.forEach((close) => { close.disabled = true; });
     try {
       await fn(e);
     } finally {
       formSubmitting.delete(formId);
       if (btn) btn.disabled = false;
+      if (waitingLabel) {
+        btn.textContent = originalLabel;
+        btn.removeAttribute('aria-busy');
+      }
       closeButtons.forEach((close) => { close.disabled = false; });
     }
   };
@@ -77,14 +88,22 @@ window.showToast = (message, type = 'info', timeoutMs = 5000) => {
   if (timeoutMs) setTimeout(() => el.remove(), timeoutMs);
 };
 
+let lightboxTrigger;
 window.openLightbox = (src) => {
   if (!src) return;
+  lightboxTrigger = document.activeElement;
   $('#lightbox-img').src = src;
   $('#lightbox').classList.remove('hidden');
+  $('#app-shell').inert = true;
+  $('#lightbox .btn-close').focus({ preventScroll: true });
 };
-window.closeLightbox = () => {
+window.closeLightbox = (restoreFocus = true) => {
+  if ($('#lightbox').classList.contains('hidden')) return;
   $('#lightbox').classList.add('hidden');
   $('#lightbox-img').src = '';
+  $('#app-shell').inert = Boolean(originDialog);
+  if (restoreFocus) lightboxTrigger?.focus({ preventScroll: true });
+  lightboxTrigger = undefined;
 };
 
 function isManager() {
@@ -273,8 +292,41 @@ function renderMap() {
     });
 }
 
+function ticketMaterialRows(ticket) {
+  let remaining = String(ticket.materials_used || '').trim();
+  let detail = ticket.materials_detail;
+  try {
+    if (typeof detail === 'string') detail = JSON.parse(detail);
+  } catch {
+    detail = null;
+  }
+  const rows = Array.isArray(detail) ? detail.filter((material) => material?.name).map(({ name, qty }) => {
+    const prefix = `${name} (`;
+    const end = remaining.startsWith(prefix) ? remaining.indexOf(')', prefix.length) : -1;
+    const saved = end < 0 ? '' : remaining.slice(prefix.length, end);
+    if (end >= 0) remaining = remaining.slice(end + 1).replace(/^,\s*/, '').trim();
+    const unit = saved.match(/^\d+(?:[.,]\d+)?\s+(.+)$/)?.[1] || '';
+    const validQuantity = qty != null && qty !== '' && Number.isFinite(Number(qty));
+    const amount = validQuantity ? `${materialQuantityFormat.format(Number(qty))}${unit ? ` ${unit}` : ''}` : saved;
+    return { name, amount };
+  }) : [];
+  if (!remaining) return rows;
+
+  const structuredNames = new Set(rows.map(({ name }) => name));
+  const legacy = remaining.split(/(?:,\s+|;\s*|\r?\n)(?![^()]*\))/).map((label) => label.trim()).filter(Boolean).map((label) => {
+    const match = label.match(/^(.+?)\s*\((\d+(?:[.,]\d+)?)(?:\s+([^()]+))?\)$/);
+    if (!match) return { name: label };
+    const [, name, quantity, unit] = match;
+    return { name, amount: `${materialQuantityFormat.format(Number(quantity.replace(',', '.')))}${unit ? ` ${unit}` : ''}` };
+  });
+  return rows.concat(legacy.filter(({ name }) => !structuredNames.has(name)));
+}
+
 function renderTickets() {
   const container = $('#tickets-list');
+  const activeSummary = container.contains(document.activeElement) ? document.activeElement.closest('summary') : null;
+  const focusedDisclosure = activeSummary?.parentElement.dataset.ticketDisclosure;
+  const expanded = new Set(Array.from(container.querySelectorAll('details[open]'), (detail) => detail.dataset.ticketDisclosure));
   const filtered = state.tickets.filter((t) => state.filter === 'todos' || t.status === state.filter);
 
   if (!filtered.length) {
@@ -286,37 +338,57 @@ function renderTickets() {
     .map((t) => {
       const canStart = t.status === 'aberto';
       const canFinish = t.status === 'em_andamento';
+      const key = t.id || t.client_id;
+      const detailsKey = `details-${key}`;
+      const materialsKey = `materials-${key}`;
+      const materials = ticketMaterialRows(t);
+      const address = t.address || t.asset_address;
+      const location = t.asset_name || t.asset_code || 'Local não vinculado';
+      const reporter = t.reported_by_type === 'secretario' ? 'Secretário/Prefeitura' : 'População';
+      const priority = { alta: 'Alta', media: 'Média', baixa: 'Baixa', normal: 'Normal', urgente: 'Urgente' }[t.priority] || t.priority;
       return `
-        <article class="card" data-status="${t.status}">
-          <div class="card-top">
-            <div>
-              <h4 class="card-title">${t.title} <span class="ticket-number">${ticketNumberLabel(t)}</span></h4>
-              <p class="card-meta">${t.asset_code ? `[${t.asset_code}] ` : ''}${t.asset_name || 'Local não vinculado'}</p>
-            </div>
-            <span class="badge badge-${t.status}">${statusLabel(t.status)}</span>
+        <article class="card ticket-card" data-status="${esc(t.status)}">
+          <div class="ticket-card-top">
+            <span class="ticket-number">${esc(ticketNumberLabel(t))}</span>
+            <span class="badge badge-${esc(t.status)}">${statusLabel(t.status)}</span>
           </div>
-          ${(t.address || t.asset_address) ? `<p class="card-meta"><strong>Endereço:</strong> ${t.address || t.asset_address}</p>` : ''}
-          ${t.description ? `<p class="card-meta">${t.description}</p>` : ''}
-          <p class="card-meta">
-            Prioridade: <strong>${t.priority}</strong> • Técnico: <strong>${t.assigned_name || 'Não atribuído'}</strong>
-          </p>
-          <p class="card-meta">
-            Solicitado por: <strong>${t.reported_by_type === 'secretario' ? 'Secretário/Prefeitura' : 'População'}${t.reported_by_name ? ` — ${esc(t.reported_by_name)}` : ''}</strong>
-          </p>
-          ${t.resolution_notes ? `<p class="card-meta"><strong>Resolução:</strong> ${t.resolution_notes}</p>` : ''}
-          ${t.materials_used ? `<div class="materials-tag"><strong>Materiais:</strong> ${t.materials_used}</div>` : ''}
-          ${t.rejected_reason || t.rejected_type ? `<div class="materials-tag reject-tag"><strong>Recusado antes</strong> (${esc(rejectReasonLabel(t.rejected_type))}): ${esc(t.rejected_reason || '—')}</div>` : ''}
-          ${t.photo_before ? `<img class="card-photo" src="${t.photo_before}" alt="Foto enviada na abertura do chamado" onclick="openLightbox('${t.photo_before}')" />` : ''}
-          ${t.photo_after ? `<img class="card-photo" src="${t.photo_after}" alt="Foto do conserto" onclick="openLightbox('${t.photo_after}')" />` : ''}
-          <div class="card-actions">
-            ${canStart ? `<button class="btn btn-primary btn-sm" onclick="startTicket(${t.id || 'null'}, '${t.client_id || ''}')">Iniciar Atendimento (GPS)</button>` : ''}
-            ${canFinish ? `<button type="button" class="btn btn-positive btn-sm" data-dialog-origin="concluir-${esc(t.id || t.client_id)}" onclick="openResolveModal(${t.id || 'null'}, '${t.client_id || ''}', this)">Concluir + Foto</button>` : ''}
-            ${(canStart || canFinish) && t.id ? `<button type="button" class="btn btn-danger btn-sm" data-dialog-origin="recusar-${t.id}" onclick="openRejectModal(${t.id}, this)">Recusar</button>` : ''}
+          <h3 class="card-title">${esc(t.title)}</h3>
+          <p class="ticket-location">${esc(address || location)}</p>
+          ${priority ? `<p class="ticket-priority" data-priority="${esc(t.priority)}">Prioridade <strong>${esc(priority)}</strong></p>` : ''}
+          <div class="ticket-links">
+            <details data-ticket-disclosure="${esc(detailsKey)}"${expanded.has(detailsKey) ? ' open' : ''}>
+              <summary>Detalhes do chamado</summary>
+              <div class="ticket-disclosure-body">
+                ${address && location !== address ? `<p><strong>Local</strong> ${esc(location)}${t.asset_name && t.asset_code ? ` · ${esc(t.asset_code)}` : ''}</p>` : ''}
+                ${t.description ? `<p>${esc(t.description)}</p>` : ''}
+                <p><strong>Técnico</strong> ${esc(t.assigned_name || 'Não atribuído')}</p>
+                <p><strong>Solicitante</strong> ${reporter}${t.reported_by_name ? ` · ${esc(t.reported_by_name)}` : ''}</p>
+                ${t.resolution_notes ? `<p><strong>Resolução</strong> ${esc(t.resolution_notes)}</p>` : ''}
+                ${t.rejected_reason || t.rejected_type ? `<p class="ticket-rejection"><strong>Recusado antes</strong> ${esc(rejectReasonLabel(t.rejected_type))}${t.rejected_reason ? ` · ${esc(t.rejected_reason)}` : ''}</p>` : ''}
+                ${[
+                  [t.photo_before, 'Foto da abertura'], [t.photo_after, 'Foto do conserto']
+                ].filter(([src]) => src).map(([src, label]) => `<button type="button" class="btn btn-ghost ticket-photo" aria-label="Ampliar ${label.toLowerCase()}" onclick="openLightbox(this.querySelector('img').src)"><img src="${esc(src)}" alt="" loading="lazy" /><span>${label}</span></button>`).join('')}
+              </div>
+            </details>
+            ${materials.length ? `<details data-ticket-disclosure="${esc(materialsKey)}"${expanded.has(materialsKey) ? ' open' : ''}>
+              <summary>Materiais usados <span class="ticket-material-count">${materials.length}</span></summary>
+              <ul class="ticket-disclosure-body ticket-material-list">
+                ${materials.map(({ name, amount }) => `<li><span>${esc(name)}</span>${amount ? `<strong>${esc(amount)}</strong>` : ''}</li>`).join('')}
+              </ul>
+            </details>` : ''}
           </div>
+          ${canStart || canFinish ? `<div class="card-actions ticket-actions">
+            ${canStart ? `<button type="button" class="btn btn-primary btn-sm" data-ticket-cid="${esc(t.client_id)}" onclick="startTicket(${t.id || 'null'}, this.dataset.ticketCid)">Iniciar atendimento</button>` : ''}
+            ${canFinish ? `<button type="button" class="btn btn-positive btn-sm" data-dialog-origin="concluir-${esc(key)}" data-ticket-cid="${esc(t.client_id)}" onclick="openResolveModal(${t.id || 'null'}, this.dataset.ticketCid, this)">Concluir + Foto</button>` : ''}
+            ${t.id ? `<button type="button" class="btn btn-danger btn-sm" data-dialog-origin="recusar-${t.id}" onclick="openRejectModal(${t.id}, this)">Recusar</button>` : ''}
+          </div>` : ''}
         </article>
       `;
     })
     .join('');
+  if (focusedDisclosure) {
+    container.querySelector(`[data-ticket-disclosure="${CSS.escape(focusedDisclosure)}"] summary`)?.focus({ preventScroll: true });
+  }
 }
 
 function renderAssets() {
@@ -391,35 +463,65 @@ function renderTecnicos() {
     .join('');
 }
 
+function foldSearchText(text) {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
+}
+
+function catalogStockState(quantity) {
+  if (quantity === null || quantity === undefined) return 'untracked';
+  return Number(quantity) <= 0 ? 'out' : 'available';
+}
+
 function renderMateriais() {
-  const container = $('#materiais-list');
-  if (!container) return;
-  if (!state.materials.length) {
-    container.innerHTML = '<p class="card-meta">Nenhum material cadastrado ainda.</p>';
-    return;
-  }
-  container.innerHTML = state.materials
-    .map(
-      (m) => `
-      <article class="card">
+  const query = foldSearchText($('#catalog-search').value.trim());
+  const status = $('#catalog-status').value;
+  const stock = $('#catalog-stock').value;
+  const materials = state.materials.map((item) => ({
+    item,
+    active: item.active !== false,
+    availability: catalogStockState(item.stock_quantity)
+  }));
+  const filtered = materials.filter(({ item, active, availability }) => (
+    (!status || active === (status === 'active')) &&
+    (!stock || stock === availability) &&
+    (!query || foldSearchText(`${item.name} ${item.unit || ''}`).includes(query))
+  ));
+
+  $('#catalog-total').textContent = materials.length;
+  $('#catalog-active').textContent = materials.filter(({ active }) => active).length;
+  $('#catalog-out').textContent = materials.filter(({ availability }) => availability === 'out').length;
+  const count = filtered.length;
+  $('#catalog-count').textContent = `${count} ${count === 1 ? 'material exibido' : 'materiais exibidos'}`;
+  $('#catalog-reset').classList.toggle('hidden', !(query || status || stock));
+  const empty = $('#catalog-empty');
+  empty.classList.toggle('hidden', count > 0);
+  empty.textContent = materials.length
+    ? 'Nenhum material corresponde à busca e aos filtros.'
+    : 'Nenhum material cadastrado. Use “Novo material” para adicionar o primeiro item.';
+
+  $('#materiais-list').innerHTML = filtered.map(({ item: m, active, availability }) => {
+    const quantity = Number(m.stock_quantity);
+    const stockLabel = quantity < 0 ? 'Estoque negativo' : 'Sem estoque';
+    const stockDisplay = availability === 'untracked'
+      ? '<span class="catalog-stock-label">Estoque sem controle</span>'
+      : `<span class="catalog-stock-label">${availability === 'out' ? stockLabel : 'Estoque disponível'}</span>
+         <strong>${materialQuantityFormat.format(quantity)}${m.unit ? ` <small>${esc(m.unit)}</small>` : ''}</strong>`;
+    return `
+      <article class="card catalog-card">
         <div class="card-top">
           <div>
-            <h4 class="card-title">${esc(m.name)}</h4>
-            ${m.unit ? `<p class="card-meta">Unidade: ${esc(m.unit)}</p>` : ''}
+            <h3 class="card-title">${esc(m.name)}</h3>
+            ${availability === 'untracked' && m.unit ? `<p class="card-meta">Unidade: ${esc(m.unit)}</p>` : ''}
           </div>
-          <span class="status-pill ${m.active !== false ? 'status-active' : 'status-inactive'}">${m.active !== false ? 'Ativo' : 'Inativo'}</span>
+          <span class="status-pill ${active ? 'status-active' : 'status-inactive'}">${active ? 'Ativo' : 'Inativo'}</span>
         </div>
-        ${m.stock_quantity !== null && m.stock_quantity !== undefined
-          ? `<p class="card-meta">Estoque: <strong class="${Number(m.stock_quantity) <= 0 ? 'text-red' : ''}">${Number(m.stock_quantity)} ${esc(m.unit || '')}</strong>${Number(m.stock_quantity) <= 0 ? ' — <span class="text-red">sem estoque!</span>' : ''}</p>`
-          : `<p class="card-meta">Estoque não controlado</p>`}
+        <div class="catalog-stock" data-availability="${availability}">${stockDisplay}</div>
         <div class="card-actions">
-          <button type="button" class="btn btn-sm btn-edit" data-dialog-origin="material-${m.id}" onclick="openMaterialModal(${m.id}, this)">${editIcon} Editar</button>
+          <button type="button" class="btn btn-sm btn-edit" data-dialog-origin="material-${m.id}" aria-label="Editar ${esc(m.name)}" onclick="openMaterialModal(${m.id}, this)">${editIcon} Editar</button>
           ${statusButton('materials', m)}
         </div>
-      </article>
-    `
-    )
-    .join('');
+      </article>`;
+  }).join('');
 }
 
 function statusButton(resource, item) {
@@ -593,6 +695,7 @@ function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = 
   $('#asset-notes').value = asset ? asset.notes || '' : '';
   $('#asset-lat').value = Number(lat).toFixed(6);
   $('#asset-lng').value = Number(lng).toFixed(6);
+  $('#coordinate-announcement').textContent = '';
   showOriginDialog('modal-asset', trigger);
 }
 
@@ -644,34 +747,143 @@ function openTicketModal(trigger) {
   showOriginDialog('modal-ticket', trigger);
 }
 
+const ticketWritingPhrases = [
+  'Lâmpada queimada', 'Lâmpada piscando', 'Lâmpada', 'Lâmpada acesa durante o dia',
+  'Luminária apagada', 'Luminária danificada', 'Poste sem iluminação', 'Poste danificado',
+  'Iluminação intermitente', 'Iluminação da praça', 'Relé com defeito', 'Fotocélula com defeito',
+  'Curto no quadro', 'Quadro elétrico danificado', 'Disjuntor desarmado', 'Fiação exposta',
+  'Cabo rompido', 'Falta de energia', 'Troca de luminária', 'Troca de lâmpada'
+].map((phrase) => ({ phrase, search: foldSearchText(phrase) }));
+
+function ticketWritingSuggestions(field) {
+  const end = field.selectionStart;
+  if (end !== field.selectionEnd || /^[\p{L}\p{M}]/u.test(field.value.slice(end))) return [];
+  const before = field.value.slice(0, end);
+  const fragment = before.match(/[\p{L}\p{M}\d \t-]+$/u)?.[0] || '';
+  const words = Array.from(fragment.matchAll(/[\p{L}\p{M}\d-]+/gu)).slice(-5);
+  for (const word of words) {
+    const start = before.length - fragment.length + word.index;
+    const typed = before.slice(start);
+    const query = foldSearchText(typed).replace(/[ \t]+/g, ' ');
+    if (query.trim().length < 2) continue;
+    const prefix = before.slice(0, start).trimEnd();
+    const capitalize = !prefix || /[.!?:]$/.test(prefix) || /^\p{Lu}/u.test(typed);
+    const options = ticketWritingPhrases
+      .filter(({ search }) => search.startsWith(query))
+      .map(({ phrase }) => capitalize ? phrase : phrase.toLocaleLowerCase('pt-BR'))
+      .filter((phrase) => phrase !== typed)
+      .slice(0, 3);
+    if (options.length) return options.map((phrase) => ({ phrase, start, end }));
+  }
+  return [];
+}
+
+$$('.writing-field').forEach((wrapper) => {
+  const field = wrapper.querySelector('input, textarea');
+  const suggestions = wrapper.querySelector('.writing-suggestions');
+  const announcement = wrapper.querySelector('[role="status"]');
+  let options = [];
+
+  function showOptions(next) {
+    options = next;
+    suggestions.classList.toggle('hidden', !options.length);
+    suggestions.replaceChildren(...options.map(({ phrase }, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-edit btn-sm';
+      button.dataset.suggestionIndex = index;
+      button.textContent = phrase;
+      return button;
+    }));
+    const message = options.length === 1 ? 'Uma sugestão disponível.' : `${options.length} sugestões disponíveis.`;
+    if (announcement.textContent !== message) announcement.textContent = options.length ? message : '';
+  }
+
+  field.addEventListener('input', (event) => {
+    if (!event.isComposing) showOptions(ticketWritingSuggestions(field));
+  });
+  field.addEventListener('focus', () => showOptions(ticketWritingSuggestions(field)));
+  field.addEventListener('click', () => showOptions(ticketWritingSuggestions(field)));
+  field.addEventListener('keyup', (event) => {
+    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) showOptions(ticketWritingSuggestions(field));
+  });
+  field.addEventListener('compositionend', () => showOptions(ticketWritingSuggestions(field)));
+  wrapper.addEventListener('focusout', (event) => {
+    if (!wrapper.contains(event.relatedTarget)) showOptions([]);
+  });
+  wrapper.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !options.length || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    field.focus();
+    showOptions([]);
+  });
+  suggestions.addEventListener('mousedown', (event) => event.preventDefault());
+  suggestions.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { phrase, start, end } = options[Number(button.dataset.suggestionIndex)];
+    field.setRangeText(phrase, start, end, 'end');
+    field.focus();
+    showOptions([]);
+  });
+});
+
 function renderMaterialsGrid() {
   const grid = $('#materials-grid');
-  if (!grid) return;
   const active = state.materials.filter((m) => m.active !== false);
-  if (!active.length) {
-    grid.innerHTML = '<p class="card-meta">Nenhum material cadastrado. Peça a um gestor para cadastrar na aba Materiais.</p>';
-    return;
-  }
   grid.innerHTML = active
     .map((m) => {
-      const stockInfo = m.stock_quantity !== null && m.stock_quantity !== undefined ? ` · estoque: ${Number(m.stock_quantity)}` : '';
+      const availability = catalogStockState(m.stock_quantity);
+      const quantity = Number(m.stock_quantity);
+      const stock = availability === 'untracked' ? 'Estoque sem controle' : quantity === 0 ? 'Sem estoque' : `Estoque: ${materialQuantityFormat.format(quantity)}${m.unit ? ` ${esc(m.unit)}` : ''}`;
       return `
-      <label class="mat-item" data-name="${esc(m.name)}" data-unit="${esc(m.unit || '')}">
-        <input type="checkbox" value="${esc(m.name)}" />
-        ${esc(m.name)}${m.unit ? ` (${esc(m.unit)})` : ''}${stockInfo}
-        <input type="number" class="mat-qty hidden" min="0.01" step="0.01" value="1" onclick="event.stopPropagation()" />
-      </label>
+      <div class="mat-item" data-name="${esc(m.name)}" data-unit="${esc(m.unit || '')}">
+        <label class="mat-choice">
+          <input type="checkbox" value="${esc(m.name)}" />
+          <span><strong>${esc(m.name)}</strong><small${availability === 'out' ? ' class="mat-stock-out"' : ''}>${stock}</small></span>
+        </label>
+        <label class="mat-quantity hidden">
+          <span>Quantidade${m.unit ? ` (${esc(m.unit)})` : ''}</span>
+          <input type="number" class="mat-qty" aria-label="Quantidade de ${esc(m.name)}${m.unit ? ` (${esc(m.unit)})` : ''}" min="0.01" step="0.01" value="1" disabled />
+        </label>
+      </div>
     `;
     })
     .join('');
-  // Mostra o campo de quantidade só quando o material é marcado.
-  grid.querySelectorAll('.mat-item input[type="checkbox"]').forEach((cb) => {
-    cb.addEventListener('change', () => {
-      const qtyInput = cb.closest('.mat-item').querySelector('.mat-qty');
-      qtyInput.classList.toggle('hidden', !cb.checked);
-    });
-  });
+  filterResolveMaterials();
+  updateResolveMaterialsCount();
 }
+
+function filterResolveMaterials() {
+  const query = foldSearchText($('#resolve-materials-search').value.trim());
+  const rows = $$('#materials-grid .mat-item');
+  let matches = 0;
+  for (const row of rows) {
+    const match = row.querySelector('input[type="checkbox"]').checked || foldSearchText(row.dataset.name).includes(query);
+    row.classList.toggle('hidden', !match);
+    if (match) matches++;
+  }
+  const empty = $('#resolve-materials-empty');
+  empty.classList.toggle('hidden', matches > 0);
+  empty.textContent = rows.length ? 'Nenhum material encontrado. Tente outro nome.' : 'Nenhum material ativo no catálogo.';
+}
+
+function updateResolveMaterialsCount() {
+  const count = $$('#materials-grid input[type="checkbox"]:checked').length;
+  $('#resolve-materials-count').textContent = count === 1 ? '1 material selecionado' : `${count} materiais selecionados`;
+}
+
+$('#resolve-materials-search').addEventListener('input', filterResolveMaterials);
+$('#materials-grid').addEventListener('change', (event) => {
+  const checkbox = event.target;
+  if (checkbox.type !== 'checkbox') return;
+  const row = checkbox.closest('.mat-item');
+  row.querySelector('.mat-quantity').classList.toggle('hidden', !checkbox.checked);
+  row.querySelector('.mat-qty').disabled = !checkbox.checked;
+  filterResolveMaterials();
+  updateResolveMaterialsCount();
+});
 
 // Lê os chips marcados no modal de resolução e monta:
 // - materials_used: texto legível pra exibir no card/relatório
@@ -699,6 +911,7 @@ window.openResolveModal = (id, cid, trigger) => {
   $('#resolve-ticket-number').textContent = ticket ? ticketNumberLabel(ticket) : '';
   $('#resolve-notes').value = '';
   $('#resolve-materials-extra').value = '';
+  $('#resolve-materials-search').value = '';
   renderMaterialsGrid();
   $('#resolve-photo').value = '';
   $('#resolve-preview').classList.add('hidden');
@@ -980,6 +1193,7 @@ function logout() {
   logoImpact?.cancel();
   panelFade?.cancel();
   if (originDialog) hideOriginDialog(originDialog, false);
+  closeLightbox(false);
   $('.login-card').classList.remove('login-wave-in');
   localStorage.removeItem('smoti_token');
   localStorage.removeItem('smoti_user');
@@ -1131,6 +1345,14 @@ $$('[data-close]').forEach((btn) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (!$('#lightbox').classList.contains('hidden')) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeLightbox();
+    }
+    if (event.key === 'Tab') event.preventDefault();
+    return;
+  }
   const dialog = originDialog;
   if (!dialog) return;
   if (event.key === 'Escape') {
@@ -1192,6 +1414,30 @@ $('#btn-asset-gps').addEventListener('click', async (event) => {
   } finally {
     button.disabled = false;
   }
+});
+
+const coordinateIncrement = 0.0001;
+function nudgeCoordinate(input, direction) {
+  const limit = Number(input.dataset.limit);
+  const current = input.valueAsNumber;
+  const next = (Number.isFinite(current) ? current : 0) + direction * coordinateIncrement;
+  input.value = Math.max(-limit, Math.min(limit, next)).toFixed(6);
+}
+
+$$('.coordinate-step').forEach((button) => {
+  const input = document.getElementById(button.getAttribute('aria-controls'));
+  button.addEventListener('click', () => {
+    nudgeCoordinate(input, Number(button.value));
+    $('#coordinate-announcement').textContent = `${input.labels[0].textContent}: ${input.valueAsNumber.toLocaleString('pt-BR', { maximumFractionDigits: 6 })}`;
+  });
+});
+
+$$('.coordinate-control input').forEach((input) => {
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    nudgeCoordinate(input, event.key === 'ArrowUp' ? 1 : -1);
+  });
 });
 
 $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[type="submit"]', async (e) => {
@@ -1468,6 +1714,16 @@ $('#form-status').addEventListener('submit', guardSubmit('form-status', 'button[
 }));
 
 $('#btn-new-material').addEventListener('click', (event) => openMaterialModal(null, event.currentTarget));
+$('#catalog-search').addEventListener('input', renderMateriais);
+$('#catalog-status').addEventListener('change', renderMateriais);
+$('#catalog-stock').addEventListener('change', renderMateriais);
+$('#catalog-reset').addEventListener('click', () => {
+  $('#catalog-search').value = '';
+  $('#catalog-status').value = '';
+  $('#catalog-stock').value = '';
+  renderMateriais();
+  $('#catalog-search').focus();
+});
 
 $('#form-material').addEventListener('submit', guardSubmit('form-material', 'button[type="submit"]', async (e) => {
   const dialog = originDialog;
