@@ -24,6 +24,8 @@ Keep material quantities editable by keyboard and touch. Preserve decimal steps 
 
 Use system fonts so the app can render offline without downloading fonts. Keep the Leaflet assets out of the initial login and let users load the map on demand when the browser reports data saver or a 2G connection.
 
+For mobile regressions, use the `webapp-testing` skill with Playwright. Cover the available Chromium and WebKit mobile profiles in portrait and landscape, a Firefox touch profile, and reflow at 320 px. Verify login, tab navigation, ticket creation and sync offline, and the live map and GPS when the app goes into the background and returns. Compare uncached login transfer size and LCP on simulated slow 4G, 3G, and 2G. Report emulation separately from measurements on physical devices, including battery consumption.
+
 ## Commit & Pull Request Guidelines
 
 Use concise Conventional Commit subjects in Portuguese, such as `feat: mostra equipe ao vivo no mapa`. Keep each commit focused. In pull requests, summarize the behavior change and verification, link a relevant issue when available, and attach screenshots for interface changes.
