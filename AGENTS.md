@@ -12,6 +12,8 @@ SMOTI Quaraí is an offline-first web app for municipal lighting. `src/server.js
 
 For a fresh database, set `SMOTI_BOOTSTRAP_PASSWORD` before starting. Unset `DATABASE_URL` to use the local JSON fallback. Production requires `JWT_SECRET`. Keep credentials, local databases, and generated verification artifacts out of commits.
 
+Production is [SMOTI Quaraí on Render](https://smoti-iluminacao-quarai.onrender.com/) on the free web service plan. Render deploys automatically from the GitHub `master` branch. Treat a push to `master` as a production release and complete local verification before pushing. Keep production data in PostgreSQL because the free web service filesystem is ephemeral.
+
 ## Coding Style & Naming Conventions
 
 Use two-space indentation, single-quoted JavaScript strings, semicolons, and `camelCase` for variables and functions. Follow the existing CommonJS style in `src/` and keep browser code compatible with the script tags in `public/index.html`. Use kebab-case for CSS classes and reuse theme variables in `public/styles.css`. Keep user-facing text in Brazilian Portuguese. The repository has no configured linter or formatter.
