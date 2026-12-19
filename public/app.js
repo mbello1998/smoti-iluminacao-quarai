@@ -23,6 +23,7 @@ if ('serviceWorker' in navigator) {
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const editIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg>';
 
 // Trava simples contra duplo clique/duplo toque em formulários e botões de ação única:
 // evita disparar duas requisições (e, no caso de chamados, dois registros) a partir do
@@ -34,7 +35,7 @@ function guardSubmit(formId, submitBtnSelector, fn) {
     if (formSubmitting.has(formId)) return;
     formSubmitting.add(formId);
     const btn = submitBtnSelector ? e.target.querySelector(submitBtnSelector) : null;
-    const close = e.target.closest('.edit-dialog')?.querySelector('[data-close]');
+    const close = e.target.closest('.origin-dialog')?.querySelector('[data-close]');
     if (btn) btn.disabled = true;
     if (close) close.disabled = true;
     try {
@@ -346,7 +347,7 @@ function renderAssets() {
         </div>
         <p class="card-meta">Status: <strong>${a.status}</strong> • GPS: ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>
         ${a.notes ? `<p class="card-meta">${a.notes}</p>` : ''}
-        ${isManager() && a.id ? `<div class="card-actions"><button class="btn btn-ghost btn-sm" data-edit-origin="asset-${a.id}" onclick="openAssetEdit(${a.id}, this)">Editar Mapeamento</button></div>` : ''}
+        ${isManager() && a.id ? `<div class="card-actions"><button type="button" class="btn btn-sm btn-edit" data-dialog-origin="asset-${a.id}" onclick="openAssetEdit(${a.id}, this)">${editIcon} Editar Mapeamento</button></div>` : ''}
       </article>
     `
     )
@@ -379,7 +380,7 @@ function renderTecnicos() {
           <span class="status-pill ${t.active ? 'status-active' : 'status-inactive'}">${t.active ? 'Ativo' : 'Inativo'}</span>
         </div>
         <div class="card-actions">
-          <button class="btn btn-ghost btn-sm" data-edit-origin="tecnico-${t.id}" onclick="openTecnicoModal(${t.id}, this)">Editar</button>
+          <button type="button" class="btn btn-sm btn-edit" data-dialog-origin="tecnico-${t.id}" onclick="openTecnicoModal(${t.id}, this)">${editIcon} Editar</button>
           <button class="btn btn-ghost btn-sm" onclick="toggleTecnicoActive(${t.id}, ${!t.active})">${t.active ? 'Desativar' : 'Reativar'}</button>
         </div>
       </article>
@@ -410,7 +411,7 @@ function renderMateriais() {
           ? `<p class="card-meta">Estoque: <strong class="${Number(m.stock_quantity) <= 0 ? 'text-red' : ''}">${Number(m.stock_quantity)} ${esc(m.unit || '')}</strong>${Number(m.stock_quantity) <= 0 ? ' — <span class="text-red">sem estoque!</span>' : ''}</p>`
           : `<p class="card-meta">Estoque não controlado</p>`}
         <div class="card-actions">
-          <button class="btn btn-ghost btn-sm" data-edit-origin="material-${m.id}" onclick="openMaterialModal(${m.id}, this)">Editar</button>
+          <button type="button" class="btn btn-sm btn-edit" data-dialog-origin="material-${m.id}" onclick="openMaterialModal(${m.id}, this)">${editIcon} Editar</button>
           <button class="btn btn-ghost btn-sm" onclick="toggleMaterialActive(${m.id}, ${!(m.active !== false)})">${m.active !== false ? 'Desativar' : 'Reativar'}</button>
         </div>
       </article>
@@ -457,7 +458,7 @@ function renderReport() {
         <td>${fmt(t.completed_at)}</td>
         <td>${t.photo_before ? `<img class="report-thumb" src="${t.photo_before}" alt="Foto do chamado" onclick="openLightbox('${t.photo_before}')" />` : '—'}</td>
         <td>${t.photo_after ? `<img class="report-thumb" src="${t.photo_after}" alt="Foto da resolução" onclick="openLightbox('${t.photo_after}')" />` : '—'}</td>
-        <td>${t.id ? `<button class="btn btn-ghost btn-sm" data-edit-origin="chamado-${t.id}" onclick="openReportEditModal(${t.id}, this)">Editar</button>` : '—'}</td>
+        <td>${t.id ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="chamado-${t.id}" onclick="openReportEditModal(${t.id}, this)">${editIcon} Editar</button>` : '—'}</td>
       </tr>
     `;
     })
@@ -465,7 +466,7 @@ function renderReport() {
 }
 
 function renderAll() {
-  const focusedEdit = document.activeElement?.dataset.editOrigin;
+  const focusedOrigin = document.activeElement?.dataset.dialogOrigin;
   updateNetworkUI();
   renderKPIs();
   renderMap();
@@ -477,16 +478,16 @@ function renderAll() {
     renderMateriais();
     renderReport();
   }
-  if (focusedEdit) (findEditOrigin(focusedEdit) || $('.tab.active'))?.focus({ preventScroll: true });
+  if (focusedOrigin) (findDialogOrigin(focusedOrigin) || $('.tab.active'))?.focus({ preventScroll: true });
 }
 
-let editDialog;
+let originDialog;
 
-function findEditOrigin(key) {
-  return key ? $(`[data-edit-origin="${CSS.escape(key)}"]`) : null;
+function findDialogOrigin(key) {
+  return key ? $(`[data-dialog-origin="${CSS.escape(key)}"]`) : null;
 }
 
-function editOriginFrame(card, origin) {
+function dialogOriginFrame(card, origin) {
   const end = card.getBoundingClientRect();
   const x = origin.left + origin.width / 2 - (end.left + end.width / 2);
   const y = origin.top + origin.height / 2 - (end.top + end.height / 2);
@@ -494,21 +495,21 @@ function editOriginFrame(card, origin) {
   return { transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})`, opacity: 0.14 };
 }
 
-function showEditDialog(id, trigger) {
+function showOriginDialog(id, trigger) {
   const modal = document.getElementById(id);
   const card = modal.querySelector('.modal-card');
   const origin = trigger?.getBoundingClientRect();
-  const dialog = { modal, card, origin, key: trigger?.dataset.editOrigin, form: card.querySelector('form') };
-  editDialog = dialog;
+  const dialog = { modal, card, origin, key: trigger?.dataset.dialogOrigin, form: card.querySelector('form') };
+  originDialog = dialog;
   modal.setAttribute('aria-modal', 'true');
-  modal.classList.add('edit-dialog');
+  modal.classList.add('origin-dialog');
   modal.classList.remove('hidden');
   $('#app-shell').inert = true;
   card.tabIndex = -1;
   card.focus({ preventScroll: true });
 
   if (motionPreference.matches || !card.animate || !origin?.width) return;
-  dialog.flight = card.animate([editOriginFrame(card, origin), { transform: 'none', opacity: 1 }], {
+  dialog.flight = card.animate([dialogOriginFrame(card, origin), { transform: 'none', opacity: 1 }], {
     duration: 380, easing: logoFlightEasing
   });
   dialog.scrim = modal.animate([{ backgroundColor: 'transparent' }, { backgroundColor: 'var(--modal-scrim)' }], {
@@ -516,23 +517,23 @@ function showEditDialog(id, trigger) {
   });
 }
 
-function hideEditDialog(dialog, restoreFocus = true) {
+function hideOriginDialog(dialog, restoreFocus = true) {
   dialog.modal.classList.add('hidden');
-  dialog.modal.classList.remove('edit-dialog');
+  dialog.modal.classList.remove('origin-dialog');
   dialog.modal.removeAttribute('aria-modal');
   dialog.card.inert = false;
   dialog.flight?.cancel();
   dialog.scrim?.cancel();
   $('#app-shell').inert = false;
-  editDialog = undefined;
+  originDialog = undefined;
   if (restoreFocus) {
-    const trigger = findEditOrigin(dialog.key);
+    const trigger = findDialogOrigin(dialog.key);
     (trigger || $('.tab.active'))?.focus({ preventScroll: true });
   }
 }
 
-async function returnEditDialog(dialog, message, type = 'success') {
-  if (!dialog || editDialog !== dialog || dialog.closing) return;
+async function returnOriginDialog(dialog, message, type = 'success') {
+  if (!dialog || originDialog !== dialog || dialog.closing) return;
   dialog.closing = true;
   const current = getComputedStyle(dialog.card);
   const start = { transform: current.transform, opacity: current.opacity };
@@ -540,11 +541,11 @@ async function returnEditDialog(dialog, message, type = 'success') {
   dialog.flight?.cancel();
   dialog.scrim?.cancel();
   dialog.card.inert = true;
-  const anchor = findEditOrigin(dialog.key)?.getBoundingClientRect();
+  const anchor = findDialogOrigin(dialog.key)?.getBoundingClientRect();
   const origin = anchor?.width ? anchor : dialog.origin;
 
   if (!motionPreference.matches && origin?.width && dialog.card.animate) {
-    dialog.flight = dialog.card.animate([start, editOriginFrame(dialog.card, origin)], {
+    dialog.flight = dialog.card.animate([start, dialogOriginFrame(dialog.card, origin)], {
       duration: 350, easing: logoFlightEasing, fill: 'forwards'
     });
     dialog.scrim = dialog.modal.animate([{ backgroundColor }, { backgroundColor: 'transparent' }], {
@@ -557,8 +558,8 @@ async function returnEditDialog(dialog, message, type = 'success') {
     }
   }
 
-  if (editDialog !== dialog) return;
-  hideEditDialog(dialog);
+  if (originDialog !== dialog) return;
+  hideOriginDialog(dialog);
   if (message) showToast(message, type);
 }
 
@@ -577,7 +578,7 @@ function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = 
   $('#asset-notes').value = asset ? asset.notes || '' : '';
   $('#asset-lat').value = Number(lat).toFixed(6);
   $('#asset-lng').value = Number(lng).toFixed(6);
-  if (asset) showEditDialog('modal-asset', trigger);
+  if (asset) showOriginDialog('modal-asset', trigger);
   else $('#modal-asset').classList.remove('hidden');
 }
 
@@ -587,7 +588,7 @@ window.openAssetEdit = (id, trigger) => {
   openAssetModal(asset.lat, asset.lng, asset, trigger);
 };
 
-function openTicketModal() {
+function openTicketModal(trigger) {
   const assetSel = $('#ticket-asset');
   if (!state.assets.length) {
     assetSel.innerHTML = '<option value="">Cadastre um ponto no mapa primeiro</option>';
@@ -623,9 +624,10 @@ function openTicketModal() {
   $('#ticket-photo-preview').classList.add('hidden');
   $('#ticket-photo-label').textContent = 'Toque para tirar ou escolher uma foto';
   $('#ticket-photo').closest('.photo-drop').classList.remove('has-file');
+  $('#ticket-error').classList.add('hidden');
   state.compressedPhotoBefore = '';
 
-  $('#modal-ticket').classList.remove('hidden');
+  showOriginDialog('modal-ticket', trigger);
 }
 
 function renderMaterialsGrid() {
@@ -703,11 +705,11 @@ window.openReportEditModal = (id, trigger) => {
   $('#report-edit-resolution').value = t.resolution_notes || '';
   $('#report-edit-materials').value = t.materials_used || '';
   $('#report-edit-error').classList.add('hidden');
-  showEditDialog('modal-report-edit', trigger);
+  showOriginDialog('modal-report-edit', trigger);
 };
 
 $('#form-report-edit').addEventListener('submit', guardSubmit('form-report-edit', 'button[type="submit"]', async (e) => {
-  const dialog = editDialog;
+  const dialog = originDialog;
   const id = $('#report-edit-id').value;
   const payload = {
     title: $('#report-edit-title').value.trim(),
@@ -719,7 +721,7 @@ $('#form-report-edit').addEventListener('submit', guardSubmit('form-report-edit'
   $('#report-edit-error').classList.add('hidden');
   try {
     await api(`/api/tickets/${id}/edit`, { method: 'PATCH', body: JSON.stringify(payload) });
-    await returnEditDialog(dialog, `Chamado #${id} atualizado (${payload.title}).`);
+    await returnOriginDialog(dialog, `Chamado #${id} atualizado (${payload.title}).`);
     await loadData();
   } catch (err) {
     $('#report-edit-error').textContent = err.message;
@@ -944,8 +946,8 @@ motionPreference.addEventListener('change', () => {
   logoImpact?.cancel();
   if (motionPreference.matches && panelFade?.playState === 'running') panelFade.finish();
   if (motionPreference.matches) {
-    editDialog?.flight?.finish();
-    editDialog?.scrim?.finish();
+    originDialog?.flight?.finish();
+    originDialog?.scrim?.finish();
   }
 });
 
@@ -953,7 +955,7 @@ function logout() {
   finishLogoFlight?.();
   logoImpact?.cancel();
   panelFade?.cancel();
-  if (editDialog) hideEditDialog(editDialog, false);
+  if (originDialog) hideOriginDialog(originDialog, false);
   $('.login-card').classList.remove('login-wave-in');
   localStorage.removeItem('smoti_token');
   localStorage.removeItem('smoti_user');
@@ -1097,17 +1099,17 @@ $('#asset-search').addEventListener('input', (e) => {
 $$('[data-close]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const modal = document.getElementById(btn.dataset.close);
-    if (editDialog?.modal === modal) returnEditDialog(editDialog);
+    if (originDialog?.modal === modal) returnOriginDialog(originDialog);
     else modal.classList.add('hidden');
   });
 });
 
 document.addEventListener('keydown', (event) => {
-  const dialog = editDialog;
+  const dialog = originDialog;
   if (!dialog) return;
   if (event.key === 'Escape') {
     event.preventDefault();
-    if (!formSubmitting.has(dialog.form.id)) returnEditDialog(dialog);
+    if (!formSubmitting.has(dialog.form.id)) returnOriginDialog(dialog);
   }
   if (event.key !== 'Tab') return;
   const controls = Array.from(dialog.card.querySelectorAll('button, input, select, textarea, a[href]'))
@@ -1140,7 +1142,7 @@ $('#btn-asset-gps').addEventListener('click', async () => {
 });
 
 $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[type="submit"]', async (e) => {
-  const dialog = editDialog;
+  const dialog = originDialog;
   const editingCid = $('#asset-edit-cid').value;
   const editingId = $('#asset-edit-id').value;
   // Editar reusa o MESMO client_id — o upsert do servidor já sabe atualizar em vez de
@@ -1170,13 +1172,13 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
     try {
       await api('/api/assets', { method: 'POST', body: JSON.stringify(payload) });
       if (dialog) {
-        await returnEditDialog(dialog, `Ponto ${payload.code} atualizado (${payload.name}).`);
+        await returnOriginDialog(dialog, `Ponto ${payload.code} atualizado (${payload.name}).`);
         e.target.reset();
       }
       await loadData();
       return;
     } catch (err) {
-      if (dialog && editDialog !== dialog) return;
+      if (dialog && originDialog !== dialog) return;
       if (dialog && err.status) {
         $('#asset-error').textContent = err.message;
         $('#asset-error').classList.remove('hidden');
@@ -1194,13 +1196,13 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
   }
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   if (dialog) {
-    await returnEditDialog(dialog, `Ponto ${payload.code} salvo neste aparelho. A edição aguarda sincronização.`, 'warning');
+    await returnOriginDialog(dialog, `Ponto ${payload.code} salvo neste aparelho. A edição aguarda sincronização.`, 'warning');
     e.target.reset();
   }
   renderAll();
 }));
 
-$('#btn-new-ticket').addEventListener('click', openTicketModal);
+$('#btn-new-ticket').addEventListener('click', (event) => openTicketModal(event.currentTarget));
 
 $('#ticket-photo').addEventListener('change', async (e) => {
   const file = e.target.files[0];
@@ -1213,6 +1215,7 @@ $('#ticket-photo').addEventListener('change', async (e) => {
 });
 
 $('#form-ticket').addEventListener('submit', guardSubmit('form-ticket', 'button[type="submit"]', async (e) => {
+  const dialog = originDialog;
   const assetOpt = $('#ticket-asset').selectedOptions[0];
   const techOpt = $('#ticket-tech').selectedOptions[0];
   const neighborhood = $('#ticket-neighborhood').value.trim();
@@ -1235,20 +1238,30 @@ $('#form-ticket').addEventListener('submit', guardSubmit('form-ticket', 'button[
     photo_before: state.compressedPhotoBefore || ''
   };
 
-  $('#modal-ticket').classList.add('hidden');
-  e.target.reset();
+  $('#ticket-error').classList.add('hidden');
 
   if (navigator.onLine) {
     try {
-      await api('/api/tickets', { method: 'POST', body: JSON.stringify(payload) });
+      const ticket = await api('/api/tickets', { method: 'POST', body: JSON.stringify(payload) });
+      await returnOriginDialog(dialog, `Chamado ${ticketNumberLabel(ticket)} registrado (${payload.title}).`);
+      e.target.reset();
       await loadData();
       return;
-    } catch {}
+    } catch (err) {
+      if (originDialog !== dialog) return;
+      if (err.status) {
+        $('#ticket-error').textContent = err.message;
+        $('#ticket-error').classList.remove('hidden');
+        return;
+      }
+    }
   }
 
   OfflineSync.enqueue('ticket', payload);
   state.tickets.unshift({ ...payload, status: 'aberto', created_at: new Date().toISOString() });
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
+  await returnOriginDialog(dialog, `Chamado salvo neste aparelho (${payload.title}). Aguarda sincronização.`, 'warning');
+  e.target.reset();
   renderAll();
 }));
 
@@ -1312,7 +1325,7 @@ window.openTecnicoModal = (id, trigger) => {
   $('#tecnico-active').checked = tech ? Boolean(tech.active) : true;
   $('#tecnico-active-wrap').classList.toggle('hidden', !tech);
   $('#modal-tecnico-title').textContent = tech ? 'Editar Técnico' : 'Novo Técnico';
-  if (tech) showEditDialog('modal-tecnico', trigger);
+  if (tech) showOriginDialog('modal-tecnico', trigger);
   else $('#modal-tecnico').classList.remove('hidden');
 };
 
@@ -1328,7 +1341,7 @@ window.toggleTecnicoActive = async (id, nextActive) => {
 $('#btn-new-tecnico').addEventListener('click', () => openTecnicoModal());
 
 $('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'button[type="submit"]', async (e) => {
-  const dialog = editDialog;
+  const dialog = originDialog;
   const id = $('#tecnico-id').value;
   const name = $('#tecnico-name').value.trim();
   const username = $('#tecnico-username').value.trim();
@@ -1340,7 +1353,7 @@ $('#form-tecnico').addEventListener('submit', guardSubmit('form-tecnico', 'butto
       const payload = { name, username, active: $('#tecnico-active').checked };
       if (password) payload.password = password;
       await api(`/api/technicians/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
-      await returnEditDialog(dialog, `Técnico ${name} atualizado.`);
+      await returnOriginDialog(dialog, `Técnico ${name} atualizado.`);
     } else {
       if (!password) throw new Error('Defina uma senha para o novo técnico');
       await api('/api/technicians', { method: 'POST', body: JSON.stringify({ name, username, password }) });
@@ -1364,7 +1377,7 @@ window.openMaterialModal = (id, trigger) => {
   $('#material-active').checked = mat ? mat.active !== false : true;
   $('#material-active-wrap').classList.toggle('hidden', !mat);
   $('#modal-material-title').textContent = mat ? 'Editar Material' : 'Novo Material';
-  if (mat) showEditDialog('modal-material', trigger);
+  if (mat) showOriginDialog('modal-material', trigger);
   else $('#modal-material').classList.remove('hidden');
 };
 
@@ -1380,7 +1393,7 @@ window.toggleMaterialActive = async (id, nextActive) => {
 $('#btn-new-material').addEventListener('click', () => openMaterialModal());
 
 $('#form-material').addEventListener('submit', guardSubmit('form-material', 'button[type="submit"]', async (e) => {
-  const dialog = editDialog;
+  const dialog = originDialog;
   const id = $('#material-id').value;
   const name = $('#material-name').value.trim();
   const unit = $('#material-unit').value.trim();
@@ -1394,7 +1407,7 @@ $('#form-material').addEventListener('submit', guardSubmit('form-material', 'but
         method: 'PATCH',
         body: JSON.stringify({ name, unit, stock_quantity, active: $('#material-active').checked })
       });
-      await returnEditDialog(dialog, `Material ${name} atualizado.`);
+      await returnOriginDialog(dialog, `Material ${name} atualizado.`);
     } else {
       await api('/api/materials', { method: 'POST', body: JSON.stringify({ name, unit, stock_quantity }) });
       $('#modal-material').classList.add('hidden');
