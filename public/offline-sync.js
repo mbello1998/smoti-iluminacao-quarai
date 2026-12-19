@@ -85,9 +85,9 @@ window.OfflineSync = (() => {
     return pendingFlush;
   }
 
-  function countPending() {
+  function pendingEntries() {
     const ownerId = readJson('smoti_user', null)?.id;
-    return getQueue().filter((entry) => entry.ownerId == null || entry.ownerId === ownerId).length;
+    return getQueue().filter((entry) => entry.ownerId == null || entry.ownerId === ownerId);
   }
 
   function compressImage(file, maxSize = 1024, quality = 0.72) {
@@ -131,7 +131,9 @@ window.OfflineSync = (() => {
 
   return {
     uuid,
-    countPending,
+    countPending: () => pendingEntries().length,
+    pendingTicketKeys: () => new Set(pendingEntries().filter((entry) => entry.kind === 'ticket')
+      .flatMap(({ payload }) => [payload.id, payload.client_id]).filter(Boolean).map(String)),
     enqueue,
     saveCache,
     getCache,

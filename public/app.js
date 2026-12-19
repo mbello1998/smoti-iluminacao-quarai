@@ -150,7 +150,7 @@ function ticketNumberLabel(t) {
 function updateNetworkUI() {
   const pill = $('#net-status');
   const online = navigator.onLine;
-  pill.textContent = online ? 'Online' : 'Offline';
+  pill.textContent = online ? 'Online' : 'Sem conexão';
   pill.className = `net-pill ${online ? 'online' : 'offline'}`;
 
   const queueLen = OfflineSync.countPending();
@@ -262,6 +262,28 @@ function renderLiveMap() {
   LiveMap.renderTeam({ connection, online: state.onlineTechs, positions: state.livePositions, tickets: state.tickets });
 }
 
+let mapTicketKey;
+
+function renderMapTickets() {
+  const ticket = state.tickets.find((item) => String(item.id || item.client_id) === mapTicketKey);
+  if (!ticket) mapTicketKey = undefined;
+  $('#map-ticket').classList.toggle('hidden', !ticket);
+  if (ticket) {
+    const asset = state.assets.find((item) => (ticket.asset_id && String(item.id) === String(ticket.asset_id))
+      || (ticket.asset_client_id && item.client_id === ticket.asset_client_id));
+    $('#map-ticket-title').textContent = ticket.title;
+    $('#map-ticket-address').textContent = ticket.address || ticket.asset_address || asset?.address || 'Endereço não informado';
+    $('#map-ticket-status').className = `badge badge-${ticket.status}`;
+    $('#map-ticket-status').textContent = statusLabel(ticket.status);
+  }
+  LiveMap.renderTickets(state.tickets, state.assets, (key) => {
+    mapTicketKey = key;
+    renderMapTickets();
+    $('#map-ticket-title').focus({ preventScroll: true });
+    $('#map-ticket').scrollIntoView({ block: 'nearest' });
+  }, mapTicketKey);
+}
+
 function ticketMaterialRows(ticket) {
   let remaining = String(ticket.materials_used || '').trim();
   let detail = ticket.materials_detail;
@@ -294,6 +316,7 @@ function ticketMaterialRows(ticket) {
 
 function renderTickets() {
   const container = $('#tickets-list');
+  const pending = OfflineSync.pendingTicketKeys();
   const activeSummary = container.contains(document.activeElement) ? document.activeElement.closest('summary') : null;
   const focusedDisclosure = activeSummary?.parentElement.dataset.ticketDisclosure;
   const expanded = new Set(Array.from(container.querySelectorAll('details[open]'), (detail) => detail.dataset.ticketDisclosure));
@@ -310,6 +333,7 @@ function renderTickets() {
       const technician = state.user?.role === 'tecnico';
       const canFinish = t.status === 'em_andamento' && (!technician || t.assigned_to == null || Number(t.assigned_to) === Number(state.user.id));
       const key = t.id || t.client_id;
+      const awaitingSync = pending.has(String(t.id)) || pending.has(String(t.client_id));
       const detailsKey = `details-${key}`;
       const materialsKey = `materials-${key}`;
       const materials = ticketMaterialRows(t);
@@ -318,13 +342,14 @@ function renderTickets() {
       const reporter = t.reported_by_type === 'secretario' ? 'Secretário/Prefeitura' : 'População';
       const priority = { alta: 'Alta', media: 'Média', baixa: 'Baixa', normal: 'Normal', urgente: 'Urgente' }[t.priority] || t.priority;
       return `
-        <article class="card ticket-card" data-status="${esc(t.status)}">
+        <article id="ticket-${esc(key)}" class="card ticket-card" data-status="${esc(t.status)}">
+          <h3 class="card-title" tabindex="-1">${esc(t.title)}</h3>
+          <p class="ticket-location">${esc(address || location)}</p>
           <div class="ticket-card-top">
-            <span class="ticket-number">${esc(ticketNumberLabel(t))}</span>
+            ${t.id ? `<span class="ticket-number">${esc(ticketNumberLabel(t))}</span>` : ''}
             <span class="badge badge-${esc(t.status)}">${statusLabel(t.status)}</span>
           </div>
-          <h3 class="card-title">${esc(t.title)}</h3>
-          <p class="ticket-location">${esc(address || location)}</p>
+          ${awaitingSync ? '<p class="ticket-sync-state"><strong>Salvo neste aparelho</strong> · Aguardando envio</p>' : ''}
           ${priority ? `<p class="ticket-priority" data-priority="${esc(t.priority)}">Prioridade <strong>${esc(priority)}</strong></p>` : ''}
           <div class="ticket-links">
             <details data-ticket-disclosure="${esc(detailsKey)}"${expanded.has(detailsKey) ? ' open' : ''}>
@@ -546,7 +571,10 @@ function renderAll() {
   const focusedOrigin = document.activeElement?.dataset.dialogOrigin;
   updateNetworkUI();
   renderKPIs();
-  if ($('#tab-mapa').classList.contains('active')) LiveMap.renderAssets(state.assets);
+  if ($('#tab-mapa').classList.contains('active')) {
+    LiveMap.renderAssets(state.assets);
+    renderMapTickets();
+  }
   renderLiveMap();
   renderStreetsDatalist();
   renderActivePanel();
@@ -1257,6 +1285,8 @@ function logout() {
   localStorage.removeItem('smoti_user');
   state.token = '';
   state.user = null;
+  mapTicketKey = undefined;
+  $('#map-ticket').classList.add('hidden');
   disconnectRealtime();
   $('#app-shell').classList.add('hidden');
   $('#login-screen').classList.remove('hidden');
@@ -1269,11 +1299,29 @@ async function showMap({ requested = false } = {}) {
     if (!$('#tab-mapa').classList.contains('active')) return;
     LiveMap.resize();
     LiveMap.renderAssets(state.assets);
+    renderMapTickets();
     renderLiveMap();
   }
 }
 
 $('#map-load').addEventListener('click', () => showMap({ requested: true }));
+$('#map-ticket-close').addEventListener('click', () => {
+  const key = mapTicketKey;
+  mapTicketKey = undefined;
+  renderMapTickets();
+  LiveMap.focusTicket(key);
+});
+$('#map-ticket-open').addEventListener('click', async () => {
+  const key = mapTicketKey;
+  if (!key) return;
+  const ticket = state.tickets.find((item) => String(item.id || item.client_id) === key);
+  if (state.filter !== 'todos' && state.filter !== ticket?.status) $('.pill[data-filter="todos"]').click();
+  await selectPanel($('#aba-chamados'));
+  const card = document.getElementById(`ticket-${key}`);
+  if (!card?.getClientRects().length) return;
+  card.querySelector('.card-title').focus({ preventScroll: true });
+  card.scrollIntoView({ block: 'nearest' });
+});
 
 function enterApp(origin) {
   finishLogoFlight?.();

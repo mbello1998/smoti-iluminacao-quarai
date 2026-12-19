@@ -73,7 +73,7 @@
       </div>
     </section>
 
-    <nav aria-label="Navegação do painel">
+    <nav class="panel-navigation" aria-label="Navegação do painel">
     <div class="tabs" role="tablist" aria-label="Painel">
       <button class="tab active" id="aba-mapa" data-tab="mapa" role="tab" aria-controls="tab-mapa" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3z"/><path d="M9 7v13M15 4v13"/></svg><span class="tab-label">Mapa</span></button>
       <button class="tab" id="aba-chamados" data-tab="chamados" role="tab" aria-controls="tab-chamados" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="tab-label">Chamados</span></button>
@@ -87,31 +87,46 @@
     <main class="main-content">
       <!-- TAB: MAPA -->
       <section id="tab-mapa" class="tab-panel active" role="tabpanel" aria-labelledby="aba-mapa">
-        <div class="map-toolbar">
-          <div class="legend">
-            <span><i class="dot dot-poste"></i> Poste</span>
-            <span><i class="dot dot-predio"></i> Prédio Pref.</span>
-            <span><i class="dot dot-casa"></i> Casa Pop.</span>
-            <span><i class="dot dot-tech"></i> Atendimento com GPS</span>
-          </div>
-          <button type="button" id="btn-add-pin-gps" class="btn btn-primary btn-sm manager-only" data-dialog-origin="mapear-gps">+ Mapear Meu Local (GPS)</button>
-        </div>
         <div class="live-map-layout">
-          <div id="map" class="map-box" aria-label="Mapa dos pontos e atendimentos">
-            <div id="map-loading" class="map-loading">
-              <p id="map-load-status" role="status">Carregando mapa…</p>
-              <button type="button" id="map-load" class="btn btn-primary hidden">Carregar mapa</button>
+          <div class="map-canvas">
+            <div id="map" class="map-box" aria-label="Mapa dos pontos e atendimentos">
+              <div id="map-loading" class="map-loading">
+                <p id="map-load-status" role="status">Carregando mapa…</p>
+                <button type="button" id="map-load" class="btn btn-primary hidden">Carregar mapa</button>
+              </div>
+            </div>
+            <div class="map-toolbar">
+              <div id="map-zoom-controls" class="map-zoom-controls hidden" role="group" aria-label="Zoom do mapa"></div>
+              <div class="legend">
+                <span><i class="dot dot-poste"></i> Poste</span>
+                <span><i class="dot dot-predio"></i> Prédio Pref.</span>
+                <span><i class="dot dot-casa"></i> Casa Pop.</span>
+                <span><i class="dot dot-tech"></i> Atendimento com GPS</span>
+                <span><i class="dot dot-ticket"></i> Chamado</span>
+              </div>
+              <button type="button" id="btn-add-pin-gps" class="btn btn-ghost btn-sm manager-only" data-dialog-origin="mapear-gps">+ Mapear meu local (GPS)</button>
             </div>
           </div>
-          <aside class="map-team" aria-labelledby="map-team-title">
-            <div class="map-team-heading">
-              <h2 id="map-team-title">Técnicos online <span id="map-live-count">–</span></h2>
-              <span id="map-live-status" class="map-live-status" role="status">Conectando…</span>
-            </div>
-            <p id="map-live-message">Aguardando conexão para mostrar a equipe.</p>
-            <button type="button" id="map-live-retry" class="btn btn-ghost btn-sm hidden">Reconectar</button>
-            <ul id="map-live-list"></ul>
-          </aside>
+          <div class="map-sidebar">
+            <section id="map-ticket" class="map-ticket hidden" aria-labelledby="map-ticket-title">
+              <div class="map-ticket-header">
+                <h2 id="map-ticket-title" tabindex="-1"></h2>
+                <button type="button" id="map-ticket-close" class="btn btn-ghost" aria-label="Fechar resumo do chamado">×</button>
+              </div>
+              <p id="map-ticket-address"></p>
+              <span id="map-ticket-status" class="badge"></span>
+              <button type="button" id="map-ticket-open" class="btn btn-primary">Ver chamado</button>
+            </section>
+            <aside class="map-team" aria-labelledby="map-team-title">
+              <div class="map-team-heading">
+                <h2 id="map-team-title">Técnicos online <span id="map-live-count">–</span></h2>
+                <span id="map-live-status" class="map-live-status" role="status">Conectando…</span>
+              </div>
+              <p id="map-live-message">Aguardando conexão para mostrar a equipe.</p>
+              <button type="button" id="map-live-retry" class="btn btn-ghost btn-sm hidden">Reconectar</button>
+              <ul id="map-live-list"></ul>
+            </aside>
+          </div>
         </div>
         <p id="map-gps-status" class="map-tip hidden" role="status"></p>
         <p class="map-tip manager-only">Dica: toque em qualquer ponto do mapa para cadastrar um poste, prédio ou casa.</p>
@@ -119,7 +134,10 @@
 
       <!-- TAB: CHAMADOS -->
       <section id="tab-chamados" class="tab-panel" role="tabpanel" aria-labelledby="aba-chamados">
-        <h2 class="visually-hidden">Chamados</h2>
+        <div class="panel-header workspace-heading">
+          <h2>Chamados</h2>
+          <button type="button" id="btn-new-ticket" class="btn btn-primary btn-sm manager-only" data-dialog-origin="novo-chamado">+ Novo chamado</button>
+        </div>
         <div class="panel-header">
           <div class="filter-pills">
             <button type="button" class="pill active" data-filter="todos" aria-pressed="true">Todos</button>
@@ -127,7 +145,6 @@
             <button type="button" class="pill" data-filter="em_andamento" aria-pressed="false">Em Andamento</button>
             <button type="button" class="pill" data-filter="concluido" aria-pressed="false">Concluídos</button>
           </div>
-          <button type="button" id="btn-new-ticket" class="btn btn-primary btn-sm manager-only" data-dialog-origin="novo-chamado">+ Novo Chamado</button>
         </div>
         <div id="tickets-list" class="cards-grid"></div>
       </section>

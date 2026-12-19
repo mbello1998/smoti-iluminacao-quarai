@@ -1,11 +1,13 @@
 window.LiveMap = (() => {
   const center = [-30.3872, -56.4514];
   const assetMarkers = new Map();
+  const ticketMarkers = new Map();
   const technicianMarkers = new Map();
   const palette = { poste: '#f5a623', predio_prefeitura: '#45c7c0', casa_populacao: '#a78bfa' };
   const types = { poste: 'Poste', predio_prefeitura: 'Prédio da Prefeitura', casa_populacao: 'Casa popular' };
   let map;
   let assetLayer;
+  let ticketLayer;
   let technicianLayer;
   let mappedStreets = [];
   let assetSignature;
@@ -63,12 +65,16 @@ window.LiveMap = (() => {
 
   function createMap(onMapClick) {
     map = L.map('map', { zoomControl: false }).setView(center, 14);
-    L.control.zoom({ zoomInTitle: 'Aproximar mapa', zoomOutTitle: 'Afastar mapa' }).addTo(map);
+    const zoom = L.control.zoom({ zoomInTitle: 'Aproximar mapa', zoomOutTitle: 'Afastar mapa' }).addTo(map);
+    const zoomControls = document.getElementById('map-zoom-controls');
+    zoomControls.append(zoom.getContainer());
+    zoomControls.classList.remove('hidden');
     map.attributionControl.setPrefix(false);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap</a>'
     }).addTo(map);
     assetLayer = L.layerGroup().addTo(map);
+    ticketLayer = L.layerGroup().addTo(map);
     technicianLayer = L.layerGroup().addTo(map);
     map.on('click', ({ latlng }) => onMapClick(latlng));
     map.on('popupopen', ({ popup: opened }) => {
@@ -131,6 +137,49 @@ window.LiveMap = (() => {
     }
     const address = closest?.address.split(/[,—]|\s+n[º°]\s*/i)[0].trim();
     return address || '';
+  }
+
+  function renderTickets(tickets, assets, select, activeKey) {
+    if (!ticketLayer) return;
+    const byId = new Map(assets.map((asset) => [Number(asset.id), asset]));
+    const byClientId = new Map(assets.map((asset) => [asset.client_id, asset]));
+    const visible = new Set();
+    for (const ticket of tickets) {
+      if (!ticket.id && !ticket.client_id) continue;
+      const key = String(ticket.id || ticket.client_id);
+      const asset = ticket.asset_id ? byId.get(Number(ticket.asset_id))
+        : ticket.asset_client_id ? byClientId.get(ticket.asset_client_id) : null;
+      const point = validPoint(ticket.lat, ticket.lng) ? ticket : asset;
+      if (!point || !validPoint(point.lat, point.lng)) continue;
+      visible.add(key);
+      let marker = ticketMarkers.get(key);
+      if (!marker) {
+        marker = L.marker([point.lat, point.lng], {
+          icon: L.divIcon({ className: 'map-ticket-marker', iconSize: [44, 44], iconAnchor: [22, 36] }),
+          bubblingMouseEvents: false
+        }).addTo(ticketLayer);
+        marker.on('click', () => select(key));
+        marker.getElement().addEventListener('keydown', (event) => {
+          if (event.key !== ' ') return;
+          event.preventDefault();
+          event.stopPropagation();
+          select(key);
+        });
+        ticketMarkers.set(key, marker);
+      } else if (!marker.getLatLng().equals([point.lat, point.lng])) {
+        marker.setLatLng([point.lat, point.lng]);
+      }
+      const element = marker.getElement();
+      element.dataset.status = ticket.status;
+      element.setAttribute('aria-label', `Chamado: ${ticket.title}`);
+      element.setAttribute('aria-controls', 'map-ticket');
+      element.setAttribute('aria-pressed', String(key === activeKey));
+    }
+    for (const [key, marker] of ticketMarkers) {
+      if (visible.has(key)) continue;
+      ticketLayer.removeLayer(marker);
+      ticketMarkers.delete(key);
+    }
   }
 
   function focusMarker(marker) {
@@ -230,7 +279,9 @@ window.LiveMap = (() => {
     center,
     init,
     renderAssets,
+    renderTickets,
     renderTeam,
+    focusTicket: (key) => ticketMarkers.get(key)?.getElement().focus({ preventScroll: true }),
     focusAsset: (id) => focusMarker(assetMarkers.get(Number(id))),
     resize: () => map?.invalidateSize()
   };
