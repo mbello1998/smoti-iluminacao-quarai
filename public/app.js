@@ -520,16 +520,16 @@ function renderReport() {
     const materials = ticketMaterialRows(t);
     const key = String(t.id || t.client_id);
     const reporter = t.reported_by_type === 'secretario' ? 'Secretário / Prefeitura' : 'População';
-    return `<article class="card report-record">
+    return `<article class="card report-record" data-status="${esc(t.status)}">
       <div class="report-identity">
         <div class="workspace-card-status"><span class="ticket-number">${esc(ticketNumberLabel(t))}</span><span class="badge badge-${esc(t.status)}">${statusLabel(t.status)}</span></div>
         <h3 class="card-title">${esc(t.title)}</h3>
         <p class="workspace-meta">${esc(t.address || t.asset_address || t.asset_name || 'Sem endereço')}</p>
       </div>
-      <dl class="report-overview"><div><dt>Técnico</dt><dd>${esc(t.assigned_name || 'Não atribuído')}</dd></div><div><dt>Criado em</dt><dd>${formatDate(t.created_at)}</dd></div><div><dt>Resolvido em</dt><dd>${formatDate(t.completed_at)}</dd></div></dl>
-      <div class="report-actions">${t.id ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="chamado-${t.id}" onclick="openReportEditModal(${t.id}, this)">${editIcon} Editar</button>` : ''}</div>
+      ${t.id ? `<div class="report-actions"><button type="button" class="btn btn-sm btn-edit" data-dialog-origin="chamado-${t.id}" aria-label="Editar chamado #${t.id}" onclick="openReportEditModal(${t.id}, this)">${editIcon} Editar</button></div>` : ''}
       <details class="workspace-details report-details" data-report-record="${esc(key)}"${expanded.has(key) ? ' open' : ''}>
         <summary>Dados e materiais${materials.length ? ` <span class="ticket-material-count">${materials.length}</span>` : ''}</summary>
+        <dl class="report-overview"><div><dt>Técnico</dt><dd>${esc(t.assigned_name || 'Não atribuído')}</dd></div><div><dt>Criado em</dt><dd>${formatDate(t.created_at)}</dd></div><div><dt>Resolvido em</dt><dd>${formatDate(t.completed_at)}</dd></div></dl>
         <p><strong>Solicitado por</strong> ${reporter}${t.reported_by_name ? ` · ${esc(t.reported_by_name)}` : ''}</p>
         ${t.asset_name || t.asset_code ? `<p><strong>Ponto mapeado</strong> ${esc([t.asset_code, t.asset_name].filter(Boolean).join(' · '))}</p>` : ''}
         ${t.last_edited_name ? `<p><strong>Última edição</strong> ${esc(t.last_edited_name)} · ${formatDate(t.last_edited_at)}</p>` : ''}
@@ -805,10 +805,14 @@ function renderMaterialsGrid() {
           <input type="checkbox" value="${esc(m.name)}" />
           <span><strong>${esc(m.name)}</strong><small${availability === 'out' ? ' class="mat-stock-out"' : ''}>${stock}</small></span>
         </label>
-        <label class="mat-quantity hidden">
-          <span>Quantidade${m.unit ? ` (${esc(m.unit)})` : ''}</span>
-          <input type="number" class="mat-qty" aria-label="Quantidade de ${esc(m.name)}${m.unit ? ` (${esc(m.unit)})` : ''}" min="0.01" step="0.01" value="1" disabled />
-        </label>
+        <div class="mat-quantity hidden">
+          <label for="resolve-qty-${esc(m.id)}">Quantidade${m.unit ? ` (${esc(m.unit)})` : ''}</label>
+          <div class="mat-qty-control">
+            <button type="button" class="btn mat-qty-step" data-quantity-step="down" aria-label="Diminuir quantidade de ${esc(m.name)}" aria-controls="resolve-qty-${esc(m.id)}">−</button>
+            <input type="number" class="mat-qty" id="resolve-qty-${esc(m.id)}" aria-label="Quantidade${m.unit ? ` (${esc(m.unit)})` : ''} de ${esc(m.name)}" min="0.01" step="0.01" value="1" disabled />
+            <button type="button" class="btn mat-qty-step" data-quantity-step="up" aria-label="Aumentar quantidade de ${esc(m.name)}" aria-controls="resolve-qty-${esc(m.id)}">+</button>
+          </div>
+        </div>
       </div>
     `;
     })
@@ -837,6 +841,22 @@ function updateResolveMaterialsCount() {
 }
 
 $('#resolve-materials-search').addEventListener('input', filterResolveMaterials);
+$('#materials-grid').addEventListener('input', ({ target }) => {
+  if (!target.matches('.mat-qty')) return;
+  target.previousElementSibling.setAttribute('aria-disabled', String(target.valueAsNumber <= Number(target.min)));
+});
+$('#materials-grid').addEventListener('click', ({ target }) => {
+  const button = target.closest('[data-quantity-step]');
+  if (!button || button.getAttribute('aria-disabled') === 'true') return;
+  const input = document.getElementById(button.getAttribute('aria-controls'));
+  if (input.disabled) return;
+  if (button.dataset.quantityStep === 'up') input.stepUp();
+  else input.stepDown();
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const row = button.closest('.mat-item');
+  const quantity = materialQuantityFormat.format(input.valueAsNumber);
+  $('#resolve-quantity-announcement').textContent = `${row.dataset.name}: ${quantity}${row.dataset.unit ? ` ${row.dataset.unit}` : ''}`;
+});
 $('#materials-grid').addEventListener('change', (event) => {
   const checkbox = event.target;
   if (checkbox.type !== 'checkbox') return;
@@ -872,6 +892,7 @@ window.openResolveModal = (id, cid, trigger) => {
   const ticket = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
   $('#resolve-ticket-number').textContent = ticket ? ticketNumberLabel(ticket) : '';
   $('#resolve-notes').value = '';
+  $('#resolve-quantity-announcement').textContent = '';
   $('#resolve-materials-extra').value = '';
   $('#resolve-materials-search').value = '';
   renderMaterialsGrid();

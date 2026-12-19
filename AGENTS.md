@@ -1,0 +1,29 @@
+# Repository Guidelines
+
+## Project Structure & Module Organization
+
+SMOTI Quaraí is an offline-first web app for municipal lighting. `src/server.js` serves the Express API and static app. `src/db.js` handles PostgreSQL and the local JSON fallback, and `src/live-team.js` manages presence and GPS events. `public/` contains the browser JavaScript, HTML, CSS, Leaflet map, service worker, and icons. `tests/` contains regression tests. `scripts/` holds OpenStreetMap data utilities, and `render.yaml` describes deployment.
+
+## Build, Test, and Development Commands
+
+- `npm ci` installs dependencies from `package-lock.json`.
+- `npm start` runs the app at `http://localhost:3000` by default. `npm run dev` restarts the server when watched files change.
+- `npm test` runs the Node test suite. Express serves the frontend directly, with no separate build step.
+
+For a fresh database, set `SMOTI_BOOTSTRAP_PASSWORD` before starting. Unset `DATABASE_URL` to use the local JSON fallback. Production requires `JWT_SECRET`. Keep credentials, local databases, and generated verification artifacts out of commits.
+
+## Coding Style & Naming Conventions
+
+Use two-space indentation, single-quoted JavaScript strings, semicolons, and `camelCase` for variables and functions. Follow the existing CommonJS style in `src/` and keep browser code compatible with the script tags in `public/index.html`. Use kebab-case for CSS classes and reuse theme variables in `public/styles.css`. Keep user-facing text in Brazilian Portuguese. The repository has no configured linter or formatter.
+
+## Testing Guidelines
+
+Name tests `tests/<feature>.test.cjs` and use `node:test` with `node:assert/strict`. Use isolated fixtures for changes to ticket transitions, offline synchronization, and live presence. For interface changes, run `banca-selo-design` on affected screens before delivery. Check touch, keyboard, and desktop layouts, and include before-and-after captures and the score table with all applicable scores at 8 or higher.
+
+Keep material quantities editable by keyboard and touch. Preserve decimal steps and native number validation when styling quantity controls. In Relatórios, keep cards compact and put secondary fields in “Dados e materiais.” Check long addresses and material names at 320 px.
+
+## Commit & Pull Request Guidelines
+
+Use concise Conventional Commit subjects in Portuguese, such as `feat: mostra equipe ao vivo no mapa`. Keep each commit focused. In pull requests, summarize the behavior change and verification, link a relevant issue when available, and attach screenshots for interface changes.
+
+When publication is requested, commit and push the verified changes without asking for a separate confirmation. Required environment approvals still apply.
