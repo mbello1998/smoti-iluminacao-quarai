@@ -9,15 +9,65 @@ window.LiveMap = (() => {
   let technicianLayer;
   let mappedStreets = [];
   let assetSignature;
+  let mapLoading;
 
-  function init(onMapClick) {
-    if (map) return;
-    if (!window.L) {
-      document.getElementById('map').textContent = 'Mapa indisponível. Reconecte-se e recarregue a página.';
-      return;
+  function loadResource(tag, attributes) {
+    return new Promise((resolve, reject) => {
+      const element = Object.assign(document.createElement(tag), attributes);
+      element.onload = resolve;
+      element.onerror = () => {
+        element.remove();
+        reject(new Error('Falha ao carregar o mapa'));
+      };
+      document.head.append(element);
+    });
+  }
+
+  let stylesheet;
+  function init(onMapClick, shouldLoad) {
+    if (map || mapLoading) return mapLoading || true;
+    const status = document.getElementById('map-load-status');
+    const button = document.getElementById('map-load');
+    if (!shouldLoad) {
+      status.textContent = 'Carregue o mapa quando precisar consultar os pontos.';
+      button.classList.remove('hidden');
+      return false;
     }
-    map = L.map('map').setView(center, 14);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+    status.textContent = 'Carregando mapa…';
+    const restoreFocus = document.activeElement === button;
+    button.disabled = true;
+    const base = '/vendor/leaflet-1.9.4';
+    stylesheet ||= loadResource('link', { rel: 'stylesheet', href: `${base}/leaflet.css` }).catch((error) => {
+      stylesheet = undefined;
+      throw error;
+    });
+    mapLoading = Promise.all([
+      stylesheet,
+      window.L || loadResource('script', { src: `${base}/leaflet.js` })
+    ]).then(() => {
+      createMap(onMapClick);
+      document.getElementById('map-loading').remove();
+      if (restoreFocus && document.activeElement === document.body) {
+        map.getContainer().focus({ preventScroll: true });
+      }
+      return true;
+    }).catch(() => {
+      status.textContent = 'Não foi possível carregar o mapa. Verifique sua conexão e tente novamente.';
+      button.classList.remove('hidden');
+      button.disabled = false;
+      if (restoreFocus && document.activeElement === document.body) button.focus({ preventScroll: true });
+      return false;
+    }).finally(() => { mapLoading = undefined; });
+    return mapLoading;
+  }
+
+  function createMap(onMapClick) {
+    map = L.map('map', { zoomControl: false }).setView(center, 14);
+    L.control.zoom({ zoomInTitle: 'Aproximar mapa', zoomOutTitle: 'Afastar mapa' }).addTo(map);
+    map.attributionControl.setPrefix(false);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap</a>'
+    }).addTo(map);
     assetLayer = L.layerGroup().addTo(map);
     technicianLayer = L.layerGroup().addTo(map);
     map.on('click', ({ latlng }) => onMapClick(latlng));

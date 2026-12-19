@@ -257,6 +257,7 @@ function renderKPIs() {
 }
 
 function renderLiveMap() {
+  if (!$('#tab-mapa').classList.contains('active') || document.hidden) return;
   const connection = state.liveConnected ? 'live' : !navigator.onLine ? 'offline' : state.liveError ? 'retrying' : 'connecting';
   LiveMap.renderTeam({ connection, online: state.onlineTechs, positions: state.livePositions, tickets: state.tickets });
 }
@@ -545,7 +546,7 @@ function renderAll() {
   const focusedOrigin = document.activeElement?.dataset.dialogOrigin;
   updateNetworkUI();
   renderKPIs();
-  LiveMap.renderAssets(state.assets);
+  if ($('#tab-mapa').classList.contains('active')) LiveMap.renderAssets(state.assets);
   renderLiveMap();
   renderStreetsDatalist();
   renderActivePanel();
@@ -976,13 +977,13 @@ $('#form-reject').addEventListener('submit', guardSubmit('form-reject', 'button[
   }
 }));
 
-function getGPS() {
+function getGPS({ precise = true } = {}) {
   return new Promise((resolve) => {
     if (!navigator.geolocation) return resolve(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
       () => resolve(null),
-      { enableHighAccuracy: true, timeout: 6000 }
+      { enableHighAccuracy: precise, timeout: 6000, maximumAge: precise ? 0 : 10_000 }
     );
   });
 }
@@ -1056,7 +1057,10 @@ async function sendTechnicianPosition(ticketId) {
   const token = state.token;
   gpsPending = true;
   try {
-    const gps = await getGPS();
+    let gps = await getGPS({ precise: false });
+    if (gps?.accuracy > 200 && state.token === token && trackedTicketId === ticketId && !document.hidden) {
+      gps = await getGPS();
+    }
     if (state.token !== token || trackedTicketId !== ticketId || document.hidden) return;
     if (!gps || !Number.isFinite(gps.accuracy) || gps.accuracy > 200) {
       trackingMessage('GPS indisponível ou impreciso. Permita a localização para aparecer no mapa.');
@@ -1086,7 +1090,7 @@ function updateTracking() {
   }
   trackingMessage('Obtendo a localização deste atendimento…');
   sendTechnicianPosition(ticketId);
-  trackingTimer = setInterval(() => sendTechnicianPosition(ticketId), 15_000);
+  trackingTimer = setInterval(() => sendTechnicianPosition(ticketId), 30_000);
 }
 
 function updateLiveTeam(online = [], positions = []) {
@@ -1108,8 +1112,8 @@ function scheduleRealtimeReload() {
   sseReloadTimer = setTimeout(() => loadData(), 400);
 }
 function connectRealtime() {
+  if (!state.token || document.hidden || !navigator.onLine) return;
   if (sseSource) sseSource.close();
-  if (!state.token) return;
   state.liveError = false;
   renderLiveMap();
   const source = new EventSource(`/api/events?token=${encodeURIComponent(state.token)}`);
@@ -1258,6 +1262,19 @@ function logout() {
   $('#login-screen').classList.remove('hidden');
 }
 
+async function showMap({ requested = false } = {}) {
+  const connection = navigator.connection;
+  const limitedData = connection?.saveData || ['slow-2g', '2g'].includes(connection?.effectiveType);
+  if (await LiveMap.init(({ lat, lng }) => { if (isManager()) openAssetModal(lat, lng); }, requested || !limitedData)) {
+    if (!$('#tab-mapa').classList.contains('active')) return;
+    LiveMap.resize();
+    LiveMap.renderAssets(state.assets);
+    renderLiveMap();
+  }
+}
+
+$('#map-load').addEventListener('click', () => showMap({ requested: true }));
+
 function enterApp(origin) {
   finishLogoFlight?.();
   $('#login-screen').classList.add('hidden');
@@ -1266,8 +1283,7 @@ function enterApp(origin) {
   $$('.manager-only').forEach((el) => el.classList.toggle('hidden', !isManager()));
   if ($('.tab.active').classList.contains('hidden')) selectPanel($('#aba-mapa'), false);
   if (origin) flyLogo($('#header-logo'), origin);
-  LiveMap.init(({ lat, lng }) => { if (isManager()) openAssetModal(lat, lng); });
-  setTimeout(LiveMap.resize, 150);
+  if ($('#tab-mapa').classList.contains('active')) showMap();
   loadData();
   connectRealtime();
 }
@@ -1350,15 +1366,17 @@ async function selectPanel(button, animate = true) {
     panelFade = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 190, easing: 'ease-out' });
   }
   if (button.dataset.tab === 'mapa') {
-    requestAnimationFrame(() => {
-      if (next.classList.contains('active')) LiveMap.resize();
-    });
+    renderLiveMap();
+    await showMap();
   }
 }
 
 window.locateMappedAsset = async (id) => {
   await selectPanel($('#aba-mapa'));
-  if ($('#tab-mapa').classList.contains('active')) LiveMap.focusAsset(id);
+  if ($('#tab-mapa').classList.contains('active')) {
+    await showMap({ requested: true });
+    if ($('#tab-mapa').classList.contains('active')) LiveMap.focusAsset(id);
+  }
 };
 
 const tabs = $('.tabs');
@@ -1841,8 +1859,10 @@ $('#btn-sync').addEventListener('click', async () => {
 });
 window.addEventListener('online', () => {
   updateNetworkUI();
-  loadData();
-  if (state.token && !sseSource) connectRealtime();
+  if (!document.hidden) {
+    loadData();
+    if (!sseSource) connectRealtime();
+  }
 });
 window.addEventListener('offline', () => {
   updateNetworkUI();
@@ -1851,7 +1871,11 @@ window.addEventListener('offline', () => {
 window.addEventListener('storage', (event) => {
   if (event.key === 'smoti_token' && !event.newValue && state.token) logout();
 });
-document.addEventListener('visibilitychange', updateTracking);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) disconnectRealtime();
+  else if (!sseSource) connectRealtime();
+  renderLiveMap();
+});
 
 function norm(str) {
   return String(str ?? '')

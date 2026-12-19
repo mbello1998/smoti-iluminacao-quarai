@@ -2,6 +2,7 @@ const path = require('path');
 const { randomBytes } = require('node:crypto');
 const express = require('express');
 const cors = require('cors');
+const compression = require('compression');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('./db');
@@ -14,7 +15,13 @@ if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) throw new 
 const JWT_SECRET = process.env.JWT_SECRET || randomBytes(32);
 
 app.use(cors());
+app.use(compression({
+  filter: (req, res) => req.path !== '/api/events' && compression.filter(req, res)
+}));
 app.use(express.json({ limit: '15mb' }));
+app.use('/vendor/leaflet-1.9.4', express.static(path.dirname(require.resolve('leaflet')), {
+  maxAge: '1y', immutable: true, index: false
+}));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 // ===== TEMPO REAL (Server-Sent Events) =====

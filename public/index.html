@@ -7,10 +7,6 @@
   <title>SMOTI Quaraí — Iluminação Pública e Elétrica</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -101,7 +97,12 @@
           <button type="button" id="btn-add-pin-gps" class="btn btn-primary btn-sm manager-only" data-dialog-origin="mapear-gps">+ Mapear Meu Local (GPS)</button>
         </div>
         <div class="live-map-layout">
-          <div id="map" class="map-box" aria-label="Mapa dos pontos e atendimentos"></div>
+          <div id="map" class="map-box" aria-label="Mapa dos pontos e atendimentos">
+            <div id="map-loading" class="map-loading">
+              <p id="map-load-status" role="status">Carregando mapa…</p>
+              <button type="button" id="map-load" class="btn btn-primary hidden">Carregar mapa</button>
+            </div>
+          </div>
           <aside class="map-team" aria-labelledby="map-team-title">
             <div class="map-team-heading">
               <h2 id="map-team-title">Técnicos online <span id="map-live-count">–</span></h2>
@@ -578,7 +579,6 @@
 
   <datalist id="streets-datalist"></datalist>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="/offline-sync.js"></script>
   <script src="/live-map.js"></script>
   <script src="/app.js"></script>

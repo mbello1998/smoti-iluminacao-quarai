@@ -22,6 +22,8 @@ Name tests `tests/<feature>.test.cjs` and use `node:test` with `node:assert/stri
 
 Keep material quantities editable by keyboard and touch. Preserve decimal steps and native number validation when styling quantity controls. In Relatórios, keep cards compact and put secondary fields in “Dados e materiais.” Check long addresses and material names at 320 px.
 
+Use system fonts so the app can render offline without downloading fonts. Keep the Leaflet assets out of the initial login and let users load the map on demand when the browser reports data saver or a 2G connection.
+
 ## Commit & Pull Request Guidelines
 
 Use concise Conventional Commit subjects in Portuguese, such as `feat: mostra equipe ao vivo no mapa`. Keep each commit focused. In pull requests, summarize the behavior change and verification, link a relevant issue when available, and attach screenshots for interface changes.
