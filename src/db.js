@@ -9,11 +9,65 @@ let pool = null;
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
+const MATERIAL_CATALOG_MIGRATION = 'estoque-inicial-materiais-rede-iluminacao';
+const INITIAL_STOCK_UNLISTED = 1;
+// Saldos de partida para conferência e ajuste no depósito.
 const DEFAULT_MATERIALS = [
-  'Reator 250W', 'Reator 400W', 'Lâmpada Vapor Metálico 250W', 'Lâmpada Vapor Metálico 400W',
-  'Lâmpada LED 50W', 'Lâmpada LED 100W', 'Refletor LED 100W', 'Refletor LED 200W', 'Refletor LED 400W',
-  'Ramal', 'Conector Perfurante', 'Relé Fotoelétrico', 'Base para Relé', 'Cabo / Fio'
-];
+  ['Reator 250W', 'un', 12],
+  ['Reator 400W', 'un', 8],
+  ['Lâmpada Vapor Metálico 250W', 'un', 16],
+  ['Lâmpada Vapor Metálico 400W', 'un', 10],
+  ['Lâmpada LED 50W', 'un', 30],
+  ['Lâmpada LED 100W', 'un', 24],
+  ['Refletor LED 100W', 'un', 16],
+  ['Refletor LED 200W', 'un', 12],
+  ['Refletor LED 400W', 'un', 6],
+  ['Relé Fotoelétrico', 'un', 60],
+  ['Base para Relé', 'un', 50],
+  ['Luminária Pública LED 50W', 'un', 30],
+  ['Luminária Pública LED 80W', 'un', 24],
+  ['Luminária Pública LED 100W', 'un', 24],
+  ['Luminária Pública LED 150W', 'un', 16],
+  ['Luminária Pública LED 200W', 'un', 10],
+  ['Driver LED 50W', 'un', 12],
+  ['Driver LED 100W', 'un', 12],
+  ['Driver LED 150W', 'un', 8],
+  ['DPS para Luminária LED 10 kV', 'un', 30],
+  ['Soquete E27', 'un', 24],
+  ['Soquete E40 de Porcelana', 'un', 18],
+  ['Braço para Luminária 1 m', 'un', 20],
+  ['Braço para Luminária 2 m', 'un', 16],
+  ['Braço para Luminária 3 m', 'un', 10],
+  ['Ramal', 'un', 20],
+  ['Conector Perfurante', 'un', 80],
+  ['Cabo / Fio', 'm', 150],
+  ['Cabo Multiplexado 2 × 16 mm²', 'm', 200],
+  ['Cabo Multiplexado 3 × 35 + 35 mm²', 'm', 150],
+  ['Cabo de Cobre Flexível 1,5 mm²', 'm', 200],
+  ['Cabo de Cobre Flexível 2,5 mm²', 'm', 250],
+  ['Cabo de Cobre Flexível 4 mm²', 'm', 150],
+  ['Cabo de Cobre para Aterramento 16 mm²', 'm', 100],
+  ['Conector de Derivação Paralela', 'un', 40],
+  ['Terminal de Compressão 16 mm²', 'un', 50],
+  ['Terminal de Compressão 35 mm²', 'un', 40],
+  ['Grampo de Ancoragem para Cabo Multiplexado', 'un', 36],
+  ['Grampo de Suspensão para Cabo Multiplexado', 'un', 36],
+  ['Isolador Roldana de Porcelana', 'un', 30],
+  ['Armação Secundária de 1 Estribo', 'un', 24],
+  ['Haste de Aterramento 2,4 m', 'un', 12],
+  ['Conector para Haste de Aterramento', 'un', 18],
+  ['Cinta Circular para Poste 180 mm', 'un', 30],
+  ['Cinta Circular para Poste 200 mm', 'un', 30],
+  ['Parafuso Galvanizado M16 × 200 mm', 'un', 60],
+  ['Arruela Lisa Galvanizada M16', 'un', 100],
+  ['Porca Galvanizada M16', 'un', 100],
+  ['Fita Isolante PVC', 'rolo', 30],
+  ['Fita de Autofusão', 'rolo', 18],
+  ['Eletroduto PVC Rígido 25 mm', 'm', 60],
+  ['Caixa de Passagem IP65', 'un', 16],
+  ['Disjuntor Unipolar 16 A', 'un', 18],
+  ['Fusível Cartucho 10 A', 'un', 24]
+].map(([name, unit, stock_quantity]) => ({ name, unit, stock_quantity }));
 
 async function initialAccounts() {
   const password = process.env.SMOTI_BOOTSTRAP_PASSWORD;
@@ -126,6 +180,9 @@ async function initDb() {
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
       ALTER TABLE materials ADD COLUMN IF NOT EXISTS stock_quantity NUMERIC;
+      CREATE TABLE IF NOT EXISTS app_data_migrations (
+        name TEXT PRIMARY KEY
+      );
 
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS rejected_type TEXT DEFAULT '';
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS rejected_reason TEXT DEFAULT '';
@@ -145,12 +202,28 @@ async function initDb() {
       }
     }
 
-    const matCount = await pool.query('SELECT COUNT(*)::int AS count FROM materials');
-    if (matCount.rows[0].count === 0) {
-      for (const name of DEFAULT_MATERIALS) {
-        await pool.query('INSERT INTO materials (name) VALUES ($1) ON CONFLICT (name) DO NOTHING', [name]);
-      }
-    }
+    await pool.query(`
+      WITH migration AS (
+        INSERT INTO app_data_migrations (name) VALUES ($1)
+        ON CONFLICT DO NOTHING RETURNING name
+      ), catalog AS (
+        SELECT * FROM jsonb_to_recordset($2::jsonb)
+          AS seed(name TEXT, unit TEXT, stock_quantity NUMERIC)
+      ), existing AS (
+        SELECT m.id, c.unit, COALESCE(c.stock_quantity, $3::numeric) AS stock_quantity
+        FROM materials m LEFT JOIN catalog c ON lower(c.name) = lower(m.name)
+      ), backfill AS (
+        UPDATE materials m
+        SET unit = COALESCE(NULLIF(m.unit, ''), e.unit, m.unit),
+            stock_quantity = COALESCE(m.stock_quantity, e.stock_quantity)
+        FROM existing e, migration
+        WHERE m.id = e.id AND (m.stock_quantity IS NULL OR (COALESCE(m.unit, '') = '' AND e.unit IS NOT NULL))
+      )
+      INSERT INTO materials (name, unit, stock_quantity)
+      SELECT c.name, c.unit, c.stock_quantity FROM catalog c CROSS JOIN migration
+      WHERE NOT EXISTS (SELECT 1 FROM materials m WHERE lower(m.name) = lower(c.name))
+      ON CONFLICT (name) DO NOTHING
+    `, [MATERIAL_CATALOG_MIGRATION, JSON.stringify(DEFAULT_MATERIALS), INITIAL_STOCK_UNLISTED]);
 
     const seedPath = path.join(__dirname, 'seed-assets.json');
     if (fs.existsSync(seedPath)) {
@@ -197,14 +270,23 @@ async function initDb() {
         saveLocalDb(db);
       }
     }
-    if (db.materials.length === 0) {
-      db.materials = DEFAULT_MATERIALS.map((name) => ({
-        id: db.seq.materials++,
-        name,
-        unit: '',
-        active: true,
-        created_at: new Date().toISOString()
-      }));
+    if (!db.materialCatalogInitialized) {
+      const catalog = new Map(DEFAULT_MATERIALS.map((item) => [item.name.toLowerCase(), item]));
+      const existingNames = new Set();
+      for (const item of db.materials) {
+        const name = item.name.toLowerCase();
+        const seed = catalog.get(name);
+        existingNames.add(name);
+        if (!item.unit && seed) item.unit = seed.unit;
+        item.stock_quantity ??= seed?.stock_quantity ?? INITIAL_STOCK_UNLISTED;
+      }
+      const now = new Date().toISOString();
+      for (const item of DEFAULT_MATERIALS) {
+        if (!existingNames.has(item.name.toLowerCase())) {
+          db.materials.push({ id: db.seq.materials++, ...item, active: true, created_at: now });
+        }
+      }
+      db.materialCatalogInitialized = true;
       saveLocalDb(db);
     }
   }
