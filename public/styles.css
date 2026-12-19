@@ -18,6 +18,8 @@
   --text-on-primary: #1a1203;
   --placeholder: #5b6684;
   --map-house: #a78bfa;
+  --map-repair: #ffd24a;
+  --municipal-emblem-bg: #fff;
   --divider-overlay: rgba(255, 255, 255, 0.05);
   --lightbox-scrim: rgba(2, 4, 10, 0.92);
 
@@ -197,6 +199,7 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   margin-bottom: 26px;
 }
 .brand-badge img { border-radius: 12px; flex: none; }
+.municipal-emblem { object-fit: contain; padding: 3px; background: var(--municipal-emblem-bg); }
 .brand-badge h1 {
   font-size: 1.28rem;
   margin: 0;
@@ -204,8 +207,17 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   letter-spacing: -0.01em;
 }
 .brand-badge p { font-size: 0.84rem; color: var(--muted); margin: 3px 0 0; }
+.brand-badge .municipal-name { color: var(--text); font-size: 0.875rem; }
 .login-card :is(input, button) { min-height: 44px; }
 .login-card input { font-size: 1rem; }
+.install-login { margin-top: 12px; }
+.topbar-right .install-header { width: 44px; padding: 0; justify-content: center; }
+.install-header svg { width: 18px; height: 18px; }
+.install-help { margin: 8px 0 0; color: var(--text); font-size: 0.875rem; line-height: 1.45; }
+.install-app-help { max-width: 1280px; margin: 0 auto; padding: 8px 16px; }
+@media (display-mode: standalone) {
+  [data-install-help], .install-help { display: none !important; }
+}
 
 /* A logo em voo ocupa as coordenadas do destino, sem alterar o layout. */
 .logo-flight-mark, .logo-flight-cover {
@@ -356,6 +368,7 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .topbar-left { display: flex; align-items: center; gap: 11px; }
 .topbar-left img { border-radius: 9px; flex: none; }
 .topbar-title { margin: 0; font-size: 1rem; letter-spacing: -0.01em; }
+.topbar .municipal-name { margin: 1px 0 3px; color: var(--text); font-size: 0.8125rem; line-height: 1.25; }
 .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .topbar-right .btn { min-height: 44px; min-width: 44px; }
 
@@ -457,7 +470,7 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .dot-poste { background: var(--primary); }
 .dot-predio { background: var(--accent); }
 .dot-casa { background: var(--map-house); }
-.dot-tech { background: var(--success); box-shadow: 0 0 0 4px var(--success-soft); }
+.dot-tech { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 
 .map-box {
   width: 100%;
@@ -491,6 +504,9 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .live-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 290px); gap: 12px; align-items: start; }
 .map-canvas, .map-sidebar { display: grid; gap: 12px; min-width: 0; }
 .map-toolbar { margin-bottom: 0; }
+.map-view-filter { max-width: 24rem; margin-bottom: 12px; }
+.map-view-filter select { min-height: 44px; }
+#map-external-reference { min-height: 44px; text-decoration: none; white-space: normal; }
 .map-ticket {
   display: grid;
   gap: 10px;
@@ -512,25 +528,68 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 #map-ticket-close { width: 44px; min-height: 44px; padding: 0; font-size: 1.4rem; }
 #map-ticket-open { justify-self: stretch; min-height: 44px; }
 .map-box .map-ticket-marker {
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   outline-offset: -2px;
   border-radius: var(--radius-sm);
+  color: var(--text-on-primary);
+  font: 700 0.8125rem/1 var(--font-body);
+  isolation: isolate;
 }
 .map-ticket-marker::before {
   content: '';
+  position: absolute;
+  z-index: -1;
   width: 23px;
   height: 23px;
   transform: rotate(45deg);
   border: 2px solid var(--text);
   border-radius: 6px;
-  background: var(--primary);
+  background: var(--danger);
   box-shadow: var(--shadow-card);
 }
-.map-ticket-marker[data-status="em_andamento"]::before { background: var(--accent); }
+.map-ticket-marker[data-status="em_andamento"]::before { background: var(--map-repair); }
 .map-ticket-marker[data-status="concluido"]::before { background: var(--success); }
+.map-ticket-marker[data-status="mixed"]::before { background: var(--accent); }
 .map-ticket-marker[aria-pressed="true"]::before { outline: 2px solid var(--bg); }
-.dot-ticket { transform: rotate(45deg); border-radius: 2px; background: var(--primary); }
+.map-ticket-group { display: grid; gap: 4px; width: 100%; }
+.map-ticket-group .btn { min-height: 44px; justify-content: start; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.map-ticket-group .btn[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }
+.dot-ticket { transform: rotate(45deg); border-radius: 2px; }
+.dot-ticket-open { background: var(--danger); }
+.dot-ticket-repair { background: var(--map-repair); }
+.dot-ticket-done { background: var(--success); }
+.dot-street-reference { background: var(--muted); }
+.map-box .map-street-reference { fill: var(--muted); stroke: var(--bg); }
+.map-box .map-device-radius { fill: var(--accent); fill-opacity: 0.12; stroke: var(--accent); stroke-width: 1.5; }
+.map-box .map-device-dot { fill: var(--accent); stroke: var(--text); stroke-width: 2; }
+.map-box[data-view="assets"] :is(.map-device-radius, .map-device-dot) { display: none; }
+.map-canvas #map-device-status { margin: 0; }
+.ticket-position {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.ticket-position legend { padding: 0 4px; }
+.ticket-position p { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--text); }
+.ticket-position-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ticket-position-actions .btn { min-height: 44px; white-space: normal; }
+.ticket-picker { display: grid; gap: 8px; min-width: 0; }
+.ticket-picker-map {
+  height: clamp(168px, 30vh, 240px);
+  position: relative;
+  z-index: 1;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.ticket-picker-map .leaflet-control-attribution { background: var(--surface); color: var(--text); }
+.ticket-picker-map .leaflet-control-attribution a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px; color: var(--text); }
 .map-box { background: var(--surface-2); }
 .map-loading {
   display: grid;
@@ -737,6 +796,31 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   font-size: 0.875rem;
   line-height: 1.45;
 }
+.ticket-rework-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-inline-start: 3px solid var(--primary);
+  border-radius: var(--radius-sm);
+  color: var(--primary);
+  background: var(--primary-soft);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.map-ticket .ticket-rework-note { color: var(--primary); }
+.expansion-note { margin: 0 0 14px; }
+.expansion-suggestions:empty { display: none; }
+.expansion-suggestions {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.expansion-suggestions h3 { margin: 0 0 8px; font-size: 1rem; }
+.expansion-suggestions ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.expansion-suggestions li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+#tab-expansao .btn { min-height: 44px; text-decoration: none; }
+#expansion-status:empty { display: none; }
 .ticket-location, .ticket-priority { color: var(--muted); margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .ticket-location { color: var(--text); }
 .ticket-priority { font-size: 0.875rem; }
@@ -885,6 +969,13 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   align-items: center;
   gap: 9px;
   flex-wrap: wrap;
+}
+#modal-ticket .modal-header, #modal-expansion .modal-header {
+  position: sticky;
+  top: -22px;
+  z-index: 2;
+  padding-block: 4px;
+  background: var(--surface);
 }
 .status-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 :is(.btn-close, .toast-close) {

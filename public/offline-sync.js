@@ -4,6 +4,7 @@ window.OfflineSync = (() => {
     TICKETS: 'smoti_tickets_cache',
     TECHS: 'smoti_techs_cache',
     MATERIALS: 'smoti_materials_cache',
+    EXPANSION: 'smoti_expansion_cache',
     QUEUE: 'smoti_pending_queue'
   };
 
@@ -140,6 +141,8 @@ window.OfflineSync = (() => {
     flush,
     compressImage,
     saveMaterials,
-    getMaterials
+    getMaterials,
+    getExpansion: () => readJson(KEYS.EXPANSION, []),
+    saveExpansion: (entries) => writeJson(KEYS.EXPANSION, entries)
   };
 })();

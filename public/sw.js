@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smoti-quarai-v6';
+const CACHE_NAME = 'smoti-quarai-v7';
 const APP_SHELL = [
   '/index.html',
   '/styles.css',
@@ -6,7 +6,10 @@ const APP_SHELL = [
   '/live-map.js',
   '/offline-sync.js',
   '/manifest.json',
-  '/icons/icon.svg'
+  '/icons/icon.svg',
+  '/icons/brasao-quarai.jpg',
+  '/icons/app-192.png',
+  '/icons/app-512.png'
 ];
 
 self.addEventListener('install', (event) => {

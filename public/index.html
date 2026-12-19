@@ -14,9 +14,10 @@
   <main id="login-screen" class="login-screen" aria-label="Acesso ao sistema">
     <div class="login-card">
       <div class="brand-badge">
-        <img id="login-logo" src="/icons/icon.svg" alt="" width="44" height="44" />
+        <img id="login-logo" class="municipal-emblem" src="/icons/brasao-quarai.jpg" alt="" width="54" height="54" />
         <div>
           <h1>SMOTI Quaraí/RS</h1>
+          <p class="municipal-name">Prefeitura de Quaraí</p>
           <p>Setor de Iluminação Pública e Elétrica</p>
         </div>
       </div>
@@ -32,6 +33,8 @@
         <button type="submit" class="btn btn-primary btn-full">Entrar no Sistema</button>
         <p id="login-error" class="error-text hidden" role="alert"></p>
       </form>
+      <button type="button" class="btn btn-ghost btn-full install-login" data-install-help="install-login-help" aria-controls="install-login-help" aria-expanded="false">Instalar aplicativo</button>
+      <p id="install-login-help" class="install-help hidden" role="status"></p>
     </div>
   </main>
 
@@ -39,9 +42,10 @@
   <div id="app-shell" class="app-shell hidden">
     <header class="topbar">
       <div class="topbar-left">
-        <img id="header-logo" src="/icons/icon.svg" alt="" width="32" height="32" />
+        <img id="header-logo" class="municipal-emblem" src="/icons/brasao-quarai.jpg" alt="" width="36" height="36" />
         <div>
-          <h1 class="topbar-title">SMOTI Quaraí</h1>
+          <h1 class="topbar-title">SMOTI</h1>
+          <p class="municipal-name">Prefeitura de Quaraí</p>
           <span id="user-badge" class="role-pill">Chefe</span>
         </div>
       </div>
@@ -51,8 +55,10 @@
           Sincronizar (<span id="sync-count">0</span>)
         </button>
         <button id="btn-logout" class="btn btn-ghost btn-sm">Sair</button>
+        <button type="button" class="btn btn-ghost btn-sm install-header" data-install-help="install-app-help" aria-label="Instalar aplicativo" title="Instalar aplicativo" aria-controls="install-app-help" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4"/></svg></button>
       </div>
     </header>
+    <p id="install-app-help" class="install-help install-app-help hidden" role="status"></p>
 
     <section class="kpi-strip" id="kpi-strip" aria-label="Indicadores de chamados">
       <div class="kpi-card">
@@ -78,6 +84,7 @@
       <button class="tab active" id="aba-mapa" data-tab="mapa" role="tab" aria-controls="tab-mapa" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3z"/><path d="M9 7v13M15 4v13"/></svg><span class="tab-label">Mapa</span></button>
       <button class="tab" id="aba-chamados" data-tab="chamados" role="tab" aria-controls="tab-chamados" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="tab-label">Chamados</span></button>
       <button class="tab" id="aba-ativos" data-tab="ativos" role="tab" aria-controls="tab-ativos" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="tab-label">Mapeamento</span></button>
+      <button class="tab" id="aba-expansao" data-tab="expansao" role="tab" aria-controls="tab-expansao" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a6 6 0 0 0-3 11.2V16h6v-2.8A6 6 0 0 0 12 2z"/></svg><span class="tab-label">Ampliação LED</span></button>
       <button class="tab manager-only" id="aba-relatorio" data-tab="relatorio" role="tab" aria-controls="tab-relatorio" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg><span class="tab-label">Relatório</span></button>
       <button class="tab manager-only" id="aba-equipe" data-tab="equipe" role="tab" aria-controls="tab-equipe" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg><span class="tab-label">Equipe</span></button>
       <button class="tab manager-only" id="aba-materiais" data-tab="materiais" role="tab" aria-controls="tab-materiais" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg><span class="tab-label">Materiais</span></button>
@@ -87,6 +94,18 @@
     <main class="main-content">
       <!-- TAB: MAPA -->
       <section id="tab-mapa" class="tab-panel active" role="tabpanel" aria-labelledby="aba-mapa">
+        <div class="map-view-filter field-block">
+          <label for="map-view">Exibir no mapa</label>
+          <select id="map-view" aria-controls="map">
+            <option value="active">Pendentes e em conserto</option>
+            <option value="aberto">Só pendentes</option>
+            <option value="em_andamento">Só em conserto</option>
+            <option value="concluido">Só concluídos</option>
+            <option value="rework">Só retrabalho</option>
+            <option value="all">Todos os chamados</option>
+            <option value="assets">Só mapeamento</option>
+          </select>
+        </div>
         <div class="live-map-layout">
           <div class="map-canvas">
             <div id="map" class="map-box" aria-label="Mapa dos pontos e atendimentos">
@@ -98,14 +117,20 @@
             <div class="map-toolbar">
               <div id="map-zoom-controls" class="map-zoom-controls hidden" role="group" aria-label="Zoom do mapa"></div>
               <div class="legend">
-                <span><i class="dot dot-poste"></i> Poste</span>
+                <span><i class="dot dot-poste"></i> Rua com postes contados</span>
                 <span><i class="dot dot-predio"></i> Prédio Pref.</span>
                 <span><i class="dot dot-casa"></i> Casa Pop.</span>
-                <span><i class="dot dot-tech"></i> Atendimento com GPS</span>
-                <span><i class="dot dot-ticket"></i> Chamado</span>
+                <span><i class="dot dot-street-reference"></i> Rua de referência</span>
+                <span id="map-gps-legend"><i class="dot dot-tech"></i> Atendimento com GPS</span>
+                <span data-ticket-legend="aberto"><i class="dot dot-ticket dot-ticket-open"></i> Pendente</span>
+                <span data-ticket-legend="em_andamento"><i class="dot dot-ticket dot-ticket-repair"></i> Em conserto</span>
+                <span data-ticket-legend="concluido" class="hidden"><i class="dot dot-ticket dot-ticket-done"></i> Concluído</span>
               </div>
               <button type="button" id="btn-add-pin-gps" class="btn btn-ghost btn-sm manager-only" data-dialog-origin="mapear-gps">+ Mapear meu local (GPS)</button>
+              <button type="button" id="map-device-location" class="btn btn-ghost btn-sm">Minha localização</button>
+              <a class="btn btn-ghost btn-sm" id="map-external-reference" href="https://www.google.com/maps/search/?api=1&amp;query=Quara%C3%AD%2C%20RS" target="_blank" rel="noopener noreferrer">Conferir no Google Maps</a>
             </div>
+            <p id="map-device-status" class="map-tip hidden" role="status"></p>
           </div>
           <div class="map-sidebar">
             <section id="map-ticket" class="map-ticket hidden" aria-labelledby="map-ticket-title">
@@ -115,6 +140,8 @@
               </div>
               <p id="map-ticket-address"></p>
               <span id="map-ticket-status" class="badge"></span>
+              <p id="map-ticket-rework" class="ticket-rework-note hidden"></p>
+              <div id="map-ticket-group" class="map-ticket-group hidden" role="group" aria-label="Chamados próximos"></div>
               <button type="button" id="map-ticket-open" class="btn btn-primary">Ver chamado</button>
             </section>
             <aside class="map-team" aria-labelledby="map-team-title">
@@ -129,7 +156,7 @@
           </div>
         </div>
         <p id="map-gps-status" class="map-tip hidden" role="status"></p>
-        <p class="map-tip manager-only">Dica: toque em qualquer ponto do mapa para cadastrar um poste, prédio ou casa.</p>
+        <p class="map-tip manager-only">Toque no mapa para cadastrar uma rua, prédio ou casa.</p>
       </section>
 
       <!-- TAB: CHAMADOS -->
@@ -144,6 +171,7 @@
             <button type="button" class="pill" data-filter="aberto" aria-pressed="false">Abertos</button>
             <button type="button" class="pill" data-filter="em_andamento" aria-pressed="false">Em Andamento</button>
             <button type="button" class="pill" data-filter="concluido" aria-pressed="false">Concluídos</button>
+            <button type="button" class="pill" data-filter="rework" aria-pressed="false">Retrabalho</button>
           </div>
         </div>
         <div id="tickets-list" class="cards-grid"></div>
@@ -157,11 +185,31 @@
         </div>
         <div class="workspace-filters">
           <div class="field-block workspace-query"><label for="asset-search">Buscar ponto</label><input type="search" id="asset-search" placeholder="Código, rua ou bairro" /></div>
-          <div class="field-block"><label for="asset-type-filter">Tipo</label><select id="asset-type-filter"><option value="">Todos</option><option value="poste">Poste</option><option value="predio_prefeitura">Prédio da Prefeitura</option><option value="casa_populacao">Casa popular</option></select></div>
+          <div class="field-block"><label for="asset-type-filter">Tipo</label><select id="asset-type-filter"><option value="">Todos</option><option value="poste">Poste</option><option value="predio_prefeitura">Prédio da Prefeitura</option><option value="casa_populacao">Casa popular</option><option value="street-reference">Rua de referência</option></select></div>
           <div class="field-block"><label for="asset-status-filter">Situação</label><select id="asset-status-filter"><option value="">Todas</option><option value="ativo">Ativo</option><option value="defeito">Com defeito</option><option value="manutencao">Em manutenção</option></select></div>
         </div>
         <div class="workspace-results"><p class="workspace-count" id="asset-count" role="status"></p><button type="button" class="btn btn-ghost btn-sm hidden" id="asset-filters-reset">Limpar filtros</button></div>
         <div id="assets-list" class="cards-grid"></div>
+      </section>
+
+      <section id="tab-expansao" class="tab-panel" role="tabpanel" aria-labelledby="aba-expansao">
+        <div class="panel-header workspace-heading">
+          <h2>Ampliação LED</h2>
+          <button type="button" id="expansion-new" class="btn btn-primary btn-sm manager-only" data-dialog-origin="expansion-new">+ Registrar rua</button>
+        </div>
+        <dl class="catalog-summary" aria-label="Resumo da conversão para LED">
+          <div><dt>Pontos estimados</dt><dd>3.800</dd></div>
+          <div><dt>A converter, estimativa</dt><dd id="expansion-remaining">800</dd></div>
+          <div><dt>Conversões registradas</dt><dd id="expansion-done">0</dd></div>
+        </dl>
+        <p class="workspace-meta expansion-note">Estimativa inicial de 800 conversões. Confirme em campo a quantidade de pontos de cada rua.</p>
+        <div id="expansion-suggestions" class="expansion-suggestions"></div>
+        <div class="workspace-filters">
+          <div class="field-block workspace-query"><label for="expansion-search">Buscar rua ou bairro</label><input id="expansion-search" type="search" /></div>
+          <div class="field-block"><label for="expansion-filter">Etapa</label><select id="expansion-filter"><option value="">Todas</option><option value="survey">A vistoriar</option><option value="work">A converter</option><option value="done">Concluídas</option></select></div>
+        </div>
+        <p id="expansion-status" class="workspace-meta" role="status"></p>
+        <div id="expansion-list" class="cards-grid"></div>
       </section>
 
       <!-- TAB: RELATORIO (CORRELACAO SERVICO x MATERIAIS x TECNICO) -->
@@ -169,7 +217,7 @@
         <div class="panel-header workspace-heading"><h2>Relatório de chamados</h2></div>
         <div class="workspace-filters">
           <div class="field-block workspace-query"><label for="report-search">Buscar chamado</label><input type="search" id="report-search" placeholder="Nº, título, rua, técnico ou material" /></div>
-          <div class="field-block"><label for="report-status-filter">Situação</label><select id="report-status-filter"><option value="">Todas</option><option value="aberto">Aberto</option><option value="em_andamento">Em andamento</option><option value="concluido">Concluído</option></select></div>
+          <div class="field-block"><label for="report-status-filter">Situação</label><select id="report-status-filter"><option value="">Todas</option><option value="aberto">Aberto</option><option value="em_andamento">Em andamento</option><option value="concluido">Concluído</option><option value="rework">Retrabalho</option></select></div>
           <div class="field-block"><label for="report-period-filter">Criado em</label><select id="report-period-filter"><option value="">Qualquer data</option><option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></div>
         </div>
         <div class="workspace-results"><p class="workspace-count" id="report-count" role="status"></p><button type="button" class="btn btn-ghost btn-sm hidden" id="report-filters-reset">Limpar filtros</button></div>
@@ -248,7 +296,7 @@
         <label>
           <span>Tipo de Local</span>
           <select id="asset-type" required>
-            <option value="poste">Poste de Iluminação Pública</option>
+            <option value="poste">Rua de iluminação pública</option>
             <option value="predio_prefeitura">Prédio da Prefeitura</option>
             <option value="casa_populacao">Casa da População</option>
           </select>
@@ -268,8 +316,12 @@
           </label>
         </div>
         <label>
-          <span>Nome / Referência</span>
-          <input type="text" id="asset-name" placeholder="Ex: Poste esquina Praça, Escola..." required />
+          <span id="asset-name-label">Nome da rua</span>
+          <input type="text" id="asset-name" placeholder="Ex.: Rua General Canabarro" required />
+        </label>
+        <label id="asset-pole-count-field">
+          <span>Quantidade de postes na rua</span>
+          <input type="number" id="asset-pole-count" min="0" max="2147483647" step="1" inputmode="numeric" placeholder="Deixe em branco se falta conferir" />
         </label>
         <div class="row-2">
           <label>
@@ -320,8 +372,8 @@
       </div>
       <form id="form-ticket" class="form-stack">
         <label>
-          <span>Local Mapeado (Poste / Prédio / Casa)</span>
-          <select id="ticket-asset" required></select>
+          <span>Local mapeado (rua, prédio ou casa)</span>
+          <select id="ticket-asset"></select>
         </label>
         <div class="field-block writing-field">
           <label for="ticket-title">Título do problema</label>
@@ -346,6 +398,22 @@
           <input type="text" id="ticket-address" placeholder="Ex: Nº 450, em frente ao mercado..." autocomplete="off" required />
           <div id="ticket-address-list" class="autocomplete-list hidden" role="group" aria-label="Sugestões de endereço"></div>
         </div>
+        <fieldset class="ticket-position">
+          <legend>Local no mapa</legend>
+          <div class="ticket-position-actions">
+            <button type="button" id="ticket-pick-point" class="btn btn-ghost btn-sm" aria-controls="ticket-picker" aria-expanded="false">Marcar no mapa</button>
+            <button type="button" id="ticket-use-gps" class="btn btn-ghost btn-sm">Usar meu GPS</button>
+          </div>
+          <p id="ticket-position-status" role="status"></p>
+          <div id="ticket-picker" class="ticket-picker hidden">
+            <p id="ticket-picker-status" role="status">Toque no local ou mova o mapa e use o centro.</p>
+            <div id="ticket-picker-map" class="ticket-picker-map" aria-label="Escolher o local do chamado"></div>
+            <div class="ticket-position-actions">
+              <button type="button" id="ticket-map-center" class="btn btn-ghost btn-sm" disabled>Usar o centro do mapa</button>
+              <button type="button" id="ticket-picker-close" class="btn btn-ghost btn-sm">Fechar mapa</button>
+            </div>
+          </div>
+        </fieldset>
         <div class="row-2">
           <label>
             <span>Prioridade</span>
@@ -395,6 +463,27 @@
     </div>
   </div>
 
+  <div id="modal-expansion" class="modal hidden" role="dialog" aria-labelledby="modal-expansion-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-expansion-title">Registrar rua</h3>
+        <button type="button" class="btn-close" data-close="modal-expansion" aria-label="Fechar formulário">&times;</button>
+      </div>
+      <form id="form-expansion" class="form-stack">
+        <input type="hidden" id="expansion-id" />
+        <label><span>Rua</span><input id="expansion-street" type="text" maxlength="200" required /></label>
+        <label><span>Bairro</span><input id="expansion-neighborhood" type="text" maxlength="120" /></label>
+        <div class="row-2">
+          <label><span>Pontos planejados</span><input id="expansion-planned" type="number" min="0" step="1" value="0" inputmode="numeric" required /></label>
+          <label><span>Pontos convertidos</span><input id="expansion-converted" type="number" min="0" step="1" value="0" inputmode="numeric" required /></label>
+        </div>
+        <p class="workspace-meta">Para cadastrar uma rua a vistoriar, mantenha os dois valores em zero.</p>
+        <p id="expansion-error" class="error-text hidden" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-full">Salvar rua</button>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL: RESOLVER CHAMADO (TECNICO) -->
   <div id="modal-resolve" class="modal hidden" role="dialog" aria-labelledby="modal-resolve-title">
     <div class="modal-card">
@@ -430,6 +519,7 @@
         </div>
         <img id="resolve-preview" class="photo-preview hidden" alt="Prévia da foto" />
         <p id="resolve-error" class="error-text hidden" role="alert"></p>
+        <p class="workspace-meta" id="resolve-location-note">Ao finalizar, o GPS pode confirmar o local do conserto.</p>
         <button type="submit" class="btn btn-primary btn-full" data-waiting-label="Finalizando chamado…">Finalizar e Anexar Foto</button>
       </form>
     </div>

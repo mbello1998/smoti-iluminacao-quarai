@@ -12,6 +12,10 @@ window.LiveMap = (() => {
   let mappedStreets = [];
   let assetSignature;
   let mapLoading;
+  let ticketView;
+  let pickerMap;
+  let deviceLayers;
+  let devicePosition;
 
   function loadResource(tag, attributes) {
     return new Promise((resolve, reject) => {
@@ -26,6 +30,19 @@ window.LiveMap = (() => {
   }
 
   let stylesheet;
+  let leaflet;
+  function loadLeaflet() {
+    stylesheet ||= loadResource('link', { rel: 'stylesheet', href: '/vendor/leaflet-1.9.4/leaflet.css' }).catch((error) => {
+      stylesheet = undefined;
+      throw error;
+    });
+    leaflet ||= loadResource('script', { src: '/vendor/leaflet-1.9.4/leaflet.js' }).catch((error) => {
+      leaflet = undefined;
+      throw error;
+    });
+    return Promise.all([stylesheet, leaflet]);
+  }
+
   function init(onMapClick, shouldLoad) {
     if (map || mapLoading) return mapLoading || true;
     const status = document.getElementById('map-load-status');
@@ -38,15 +55,7 @@ window.LiveMap = (() => {
     status.textContent = 'Carregando mapa…';
     const restoreFocus = document.activeElement === button;
     button.disabled = true;
-    const base = '/vendor/leaflet-1.9.4';
-    stylesheet ||= loadResource('link', { rel: 'stylesheet', href: `${base}/leaflet.css` }).catch((error) => {
-      stylesheet = undefined;
-      throw error;
-    });
-    mapLoading = Promise.all([
-      stylesheet,
-      window.L || loadResource('script', { src: `${base}/leaflet.js` })
-    ]).then(() => {
+    mapLoading = loadLeaflet().then(() => {
       createMap(onMapClick);
       document.getElementById('map-loading').remove();
       if (restoreFocus && document.activeElement === document.body) {
@@ -69,23 +78,106 @@ window.LiveMap = (() => {
     const zoomControls = document.getElementById('map-zoom-controls');
     zoomControls.append(zoom.getContainer());
     zoomControls.classList.remove('hidden');
-    map.attributionControl.setPrefix(false);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap</a>'
-    }).addTo(map);
+    addTiles(map);
+    const updateReference = () => {
+      const { lat, lng } = map.getCenter();
+      const query = new URLSearchParams({ api: '1', map_action: 'map', center: `${lat.toFixed(6)},${lng.toFixed(6)}`, zoom: String(map.getZoom()) });
+      document.getElementById('map-external-reference').href = `https://www.google.com/maps/@?${query}`;
+    };
+    updateReference();
+    map.on('moveend', updateReference);
     assetLayer = L.layerGroup().addTo(map);
     ticketLayer = L.layerGroup().addTo(map);
+    deviceLayers = L.layerGroup().addTo(map);
     technicianLayer = L.layerGroup().addTo(map);
+    drawDevicePosition();
+    map.on('zoomend', drawTicketMarkers);
     map.on('click', ({ latlng }) => onMapClick(latlng));
     map.on('popupopen', ({ popup: opened }) => {
       opened.getElement()?.querySelector('.leaflet-popup-close-button')?.setAttribute('aria-label', 'Fechar informações do mapa');
     });
   }
 
+  function addTiles(target) {
+    target.attributionControl.setPrefix(false);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '<a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap</a>'
+    }).addTo(target);
+  }
+
+  async function openPicker(container, point, onPick) {
+    await loadLeaflet();
+    if (!container.getClientRects().length) return false;
+    if (!pickerMap) {
+      const location = point && validPoint(point.lat, point.lng) ? [point.lat, point.lng] : center;
+      pickerMap = L.map(container, { zoomControl: false, scrollWheelZoom: false }).setView(location, 16);
+      addTiles(pickerMap);
+      pickerMap.on('click', ({ latlng }) => onPick(latlng));
+    }
+    return true;
+  }
+
+  function closePicker() {
+    pickerMap?.remove();
+    pickerMap = undefined;
+  }
+
+  function drawDevicePosition() {
+    if (!deviceLayers) return;
+    deviceLayers.clearLayers();
+    if (!devicePosition) return;
+    const { lat, lng, accuracy, recenter } = devicePosition;
+    const coordinates = [lat, lng];
+    if (Number.isFinite(accuracy) && accuracy > 0) {
+      L.circle(coordinates, { radius: accuracy, interactive: false, className: 'map-device-radius' }).addTo(deviceLayers);
+    }
+    L.circleMarker(coordinates, { radius: 7, interactive: false, className: 'map-device-dot' }).addTo(deviceLayers);
+    if (recenter) map.setView(coordinates, accuracy > 80 ? 15 : 17, { animate: false });
+    devicePosition.recenter = false;
+  }
+
+  function setDevicePosition(point) {
+    devicePosition = point ? { ...point, recenter: true } : undefined;
+    drawDevicePosition();
+  }
+
   function validPoint(lat, lng) {
     return lat != null && lng != null && lat !== '' && lng !== '' && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
   }
 
+  function isStreetReference(asset) {
+    return asset.type === 'poste' && asset.pole_count == null;
+  }
+
+  function streetName(asset) {
+    const text = (asset.address || asset.name || '').trim();
+    return text.split(/,|\s+(?:n[º°]\s*)\d+/i)[0].trim();
+  }
+
+  function groupAssets(assets) {
+    const rows = [];
+    const byStreet = new Map();
+    for (const asset of assets) {
+      const key = asset.type === 'poste' && streetName(asset).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+      if (!key) {
+        rows.push({ asset, ids: [asset.id] });
+        continue;
+      }
+      const existing = byStreet.get(key);
+      if (!existing) {
+        const row = { asset, ids: [asset.id] };
+        byStreet.set(key, row);
+        rows.push(row);
+        continue;
+      }
+      existing.ids.push(asset.id);
+      if (asset.pole_count != null && (isStreetReference(existing.asset)
+        || String(asset.updated_at || '') > String(existing.asset.updated_at || ''))) {
+        existing.asset = asset;
+      }
+    }
+    return rows;
+  }
   function popup(title, lines) {
     const content = document.createElement('div');
     const heading = document.createElement('strong');
@@ -100,26 +192,31 @@ window.LiveMap = (() => {
   }
 
   function renderAssets(assets) {
-    const signature = JSON.stringify(assets.map((asset) => [asset.id, asset.lat, asset.lng, asset.type, asset.status, asset.address, asset.code, asset.name, asset.neighborhood, asset.notes]));
+    const signature = JSON.stringify(assets.map((asset) => [asset.id, asset.lat, asset.lng, asset.type, asset.status, asset.address, asset.code, asset.name, asset.neighborhood, asset.notes, asset.pole_count, asset.updated_at]));
     if (signature === assetSignature) return;
     mappedStreets = assets.filter((asset) => asset.address?.trim() && validPoint(asset.lat, asset.lng));
     if (!assetLayer) return;
     assetSignature = signature;
     assetLayer.clearLayers();
     assetMarkers.clear();
-    for (const asset of assets) {
+    for (const { asset, ids } of groupAssets(assets)) {
       if (!validPoint(asset.lat, asset.lng)) continue;
+      const reference = isStreetReference(asset);
       const marker = L.circleMarker([asset.lat, asset.lng], {
-        radius: 7,
+        radius: reference ? 5 : 7,
+        className: reference ? 'map-street-reference' : '',
         fillColor: palette[asset.type] || palette.poste,
         color: asset.status === 'defeito' ? '#f2555f' : '#0a0f1c',
         weight: 2,
         fillOpacity: 0.92,
         bubblingMouseEvents: false
       });
-      marker.bindPopup(popup([asset.code, asset.name].filter(Boolean).join(' · '), [types[asset.type], asset.address, asset.neighborhood, asset.notes]));
+      marker.bindPopup(popup([asset.code, asset.name].filter(Boolean).join(' · '), [
+        reference ? 'Rua de referência · postes a conferir' : asset.type === 'poste' ? `${asset.pole_count} postes cadastrados na rua` : types[asset.type],
+        asset.address, asset.neighborhood, asset.location_verified_at ? 'Local confirmado em atendimento' : '', reference ? '' : asset.notes
+      ]));
       marker.addTo(assetLayer);
-      if (asset.id) assetMarkers.set(Number(asset.id), marker);
+      for (const id of ids.filter(Boolean)) assetMarkers.set(Number(id), marker);
     }
   }
 
@@ -143,7 +240,7 @@ window.LiveMap = (() => {
     if (!ticketLayer) return;
     const byId = new Map(assets.map((asset) => [Number(asset.id), asset]));
     const byClientId = new Map(assets.map((asset) => [asset.client_id, asset]));
-    const visible = new Set();
+    const items = [];
     for (const ticket of tickets) {
       if (!ticket.id && !ticket.client_id) continue;
       const key = String(ticket.id || ticket.client_id);
@@ -151,31 +248,73 @@ window.LiveMap = (() => {
         : ticket.asset_client_id ? byClientId.get(ticket.asset_client_id) : null;
       const point = validPoint(ticket.lat, ticket.lng) ? ticket : asset;
       if (!point || !validPoint(point.lat, point.lng)) continue;
+      items.push({ key, ticket, point });
+    }
+    ticketView = { items, select, activeKey };
+    drawTicketMarkers();
+  }
+
+  function drawTicketMarkers() {
+    if (!ticketView) return;
+    const markerSpacing = 48;
+    const cells = new Map();
+    const groups = [];
+    for (const item of ticketView.items) {
+      const coordinates = [item.point.lat, item.point.lng];
+      const projected = map.project(coordinates);
+      const x = Math.floor(projected.x / markerSpacing);
+      const y = Math.floor(projected.y / markerSpacing);
+      let group;
+      for (let dx = -1; dx <= 1 && !group; dx++) {
+        for (let dy = -1; dy <= 1 && !group; dy++) {
+          group = cells.get(`${x + dx},${y + dy}`)?.find((candidate) =>
+            Math.max(Math.abs(candidate.projected.x - projected.x), Math.abs(candidate.projected.y - projected.y)) < markerSpacing);
+        }
+      }
+      if (!group) {
+        group = { coordinates, projected, items: [] };
+        const key = `${x},${y}`;
+        const nearby = cells.get(key) || [];
+        nearby.push(group);
+        cells.set(key, nearby);
+        groups.push(group);
+      }
+      group.items.push(item);
+    }
+    const visible = new Set();
+    for (const group of groups) {
+      const keys = group.items.map(({ key }) => key);
+      const key = [...keys].sort().join('|');
       visible.add(key);
-      let marker = ticketMarkers.get(key);
-      if (!marker) {
-        marker = L.marker([point.lat, point.lng], {
+      let entry = ticketMarkers.get(key);
+      if (!entry) {
+        const marker = L.marker(group.coordinates, {
           icon: L.divIcon({ className: 'map-ticket-marker', iconSize: [44, 44], iconAnchor: [22, 36] }),
           bubblingMouseEvents: false
         }).addTo(ticketLayer);
-        marker.on('click', () => select(key));
+        const select = () => ticketView.select(ticketMarkers.get(key).keys);
+        marker.on('click', select);
         marker.getElement().addEventListener('keydown', (event) => {
           if (event.key !== ' ') return;
           event.preventDefault();
           event.stopPropagation();
-          select(key);
+          select();
         });
-        ticketMarkers.set(key, marker);
-      } else if (!marker.getLatLng().equals([point.lat, point.lng])) {
-        marker.setLatLng([point.lat, point.lng]);
+        entry = { marker, keys };
+        ticketMarkers.set(key, entry);
+      } else if (!entry.marker.getLatLng().equals(group.coordinates)) {
+        entry.marker.setLatLng(group.coordinates);
       }
-      const element = marker.getElement();
-      element.dataset.status = ticket.status;
-      element.setAttribute('aria-label', `Chamado: ${ticket.title}`);
+      const element = entry.marker.getElement();
+      const status = group.items[0].ticket.status;
+      element.dataset.status = group.items.every(({ ticket }) => ticket.status === status) ? status : 'mixed';
+      element.dataset.ticketKeys = keys.join(' ');
+      element.textContent = keys.length > 1 ? String(keys.length) : '';
+      element.setAttribute('aria-label', keys.length > 1 ? `${keys.length} chamados próximos` : `Chamado: ${group.items[0].ticket.title}`);
       element.setAttribute('aria-controls', 'map-ticket');
-      element.setAttribute('aria-pressed', String(key === activeKey));
+      element.setAttribute('aria-pressed', String(keys.includes(ticketView.activeKey)));
     }
-    for (const [key, marker] of ticketMarkers) {
+    for (const [key, { marker }] of ticketMarkers) {
       if (visible.has(key)) continue;
       ticketLayer.removeLayer(marker);
       ticketMarkers.delete(key);
@@ -200,7 +339,7 @@ window.LiveMap = (() => {
       const location = [position.lat, position.lng];
       let marker = technicianMarkers.get(technician.id);
       if (!marker) {
-        marker = L.circleMarker(location, { radius: 10, fillColor: '#35c57e', color: '#ffffff', weight: 3, fillOpacity: 1, bubblingMouseEvents: false });
+        marker = L.circleMarker(location, { radius: 10, fillColor: palette.predio_prefeitura, color: '#ffffff', weight: 3, fillOpacity: 1, bubblingMouseEvents: false });
         marker.addTo(technicianLayer);
       } else marker.setLatLng(location);
       marker.bringToFront();
@@ -281,7 +420,14 @@ window.LiveMap = (() => {
     renderAssets,
     renderTickets,
     renderTeam,
-    focusTicket: (key) => ticketMarkers.get(key)?.getElement().focus({ preventScroll: true }),
+    validPoint,
+    isStreetReference,
+    groupAssets,
+    setDevicePosition,
+    openPicker,
+    closePicker,
+    pickerCenter: () => pickerMap?.getCenter(),
+    focusTicket: (key) => [...ticketMarkers.values()].find((entry) => entry.keys.includes(key))?.marker.getElement().focus({ preventScroll: true }),
     focusAsset: (id) => focusMarker(assetMarkers.get(Number(id))),
     resize: () => map?.invalidateSize()
   };

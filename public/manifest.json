@@ -1,13 +1,16 @@
 {
   "name": "SMOTI Iluminação Pública — Quaraí/RS",
   "short_name": "SMOTI Quaraí",
-  "description": "Mapeamento de postes, prédios públicos, casas e controle de chamados elétricos offline-first.",
+  "description": "Mapeamento de ruas, iluminação pública, conversão para LED e gestão de chamados da SMOTI.",
+  "id": "/",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a0f1c",
   "theme_color": "#0a0f1c",
   "lang": "pt-BR",
   "icons": [
+    { "src": "/icons/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     {
       "src": "/icons/icon.svg",
       "sizes": "any",

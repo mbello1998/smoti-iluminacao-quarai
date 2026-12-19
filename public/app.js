@@ -1,4 +1,3 @@
-const QUARAI_COORDS = LiveMap.center;
 
 const state = {
   token: localStorage.getItem('smoti_token') || '',
@@ -259,15 +258,99 @@ function renderKPIs() {
 function renderLiveMap() {
   if (!$('#tab-mapa').classList.contains('active') || document.hidden) return;
   const connection = state.liveConnected ? 'live' : !navigator.onLine ? 'offline' : state.liveError ? 'retrying' : 'connecting';
-  LiveMap.renderTeam({ connection, online: state.onlineTechs, positions: state.livePositions, tickets: state.tickets });
+  const showTechnicians = mapShowsStatus('em_andamento');
+  $('#map-gps-legend').classList.toggle('hidden', !showTechnicians);
+  $('.map-team').classList.toggle('hidden', $('#map-view').value === 'assets');
+  LiveMap.renderTeam({
+    connection, online: state.onlineTechs, positions: showTechnicians ? state.livePositions : [], tickets: state.tickets
+  });
 }
 
 let mapTicketKey;
+let mapTicketGroup = [];
+let ticketPoint;
+let reworkByTicket = new Map();
+
+function reworkAddress(ticket) {
+  const value = foldSearchText(ticket.address || '');
+  if (!/(?:[,–—-]\s*|n[º°o.]?\s*)\d+\b/i.test(value)) return '';
+  return value.replace(/\b(?:bairro|n[º°o.]?)\s+/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function indexRework(tickets) {
+  const completed = tickets.filter((ticket) => ticket.id && ticket.status === 'concluido' && ticket.completed_at);
+  const byAddress = new Map();
+  const byCell = new Map();
+  const nearbyMeters = 20;
+  const longitudeScale = Math.cos(LiveMap.center[0] * Math.PI / 180) * 111_320;
+  const offset = (ticket) => LiveMap.validPoint(ticket.lat, ticket.lng)
+    ? [ticket.lng * longitudeScale, ticket.lat * 111_320] : null;
+  const cell = (point) => point.map((value) => Math.floor(value / nearbyMeters));
+  for (const ticket of completed) {
+    const address = reworkAddress(ticket);
+    const point = offset(ticket);
+    if (address) byAddress.set(address, [...(byAddress.get(address) || []), ticket]);
+    if (point && ticket.repair_verified_at) {
+      const key = cell(point).join(',');
+      byCell.set(key, [...(byCell.get(key) || []), ticket]);
+    }
+  }
+  const matches = new Map();
+  for (const ticket of tickets) {
+    const key = String(ticket.id || ticket.client_id);
+    const cutoff = Date.parse(ticket.completed_at || ticket.started_at || ticket.created_at);
+    const point = offset(ticket);
+    const candidates = new Set(byAddress.get(reworkAddress(ticket)) || []);
+    if (point) {
+      const [x, y] = cell(point);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (const prior of byCell.get(`${x + dx},${y + dy}`) || []) {
+            const previous = offset(prior);
+            if (Math.hypot(point[0] - previous[0], point[1] - previous[1]) <= nearbyMeters) candidates.add(prior);
+          }
+        }
+      }
+    }
+    const history = [...candidates].filter((prior) => prior.id !== ticket.id && Date.parse(prior.completed_at) < cutoff)
+      .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
+    if (history.length) matches.set(key, history);
+  }
+  return matches;
+}
+
+function reworkLabel(ticket) {
+  const history = reworkByTicket.get(String(ticket.id || ticket.client_id));
+  if (!history) return '';
+  return `Retrabalho · ${history.length === 1 ? '1 atendimento anterior' : `${history.length} atendimentos anteriores`} · ${history.slice(0, 3).map((row) => `#${row.id}`).join(', ')}`;
+}
+
+function ticketMatchesFilter(ticket, filter) {
+  return !filter || filter === 'todos' || (filter === 'rework' ? Boolean(reworkLabel(ticket)) : filter === ticket.status);
+}
+
+function mapShowsStatus(status) {
+  const view = $('#map-view').value;
+  return view === 'all' || view === status || (view === 'active' && status !== 'concluido');
+}
 
 function renderMapTickets() {
-  const ticket = state.tickets.find((item) => String(item.id || item.client_id) === mapTicketKey);
+  const reworkOnly = $('#map-view').value === 'rework';
+  $('#map').dataset.view = $('#map-view').value;
+  const visible = state.tickets.filter((item) => reworkOnly ? ticketMatchesFilter(item, 'rework') : mapShowsStatus(item.status));
+  const ticket = visible.find((item) => String(item.id || item.client_id) === mapTicketKey);
   if (!ticket) mapTicketKey = undefined;
   $('#map-ticket').classList.toggle('hidden', !ticket);
+  const related = visible.filter((item) => mapTicketGroup.includes(String(item.id || item.client_id)));
+  const group = $('#map-ticket-group');
+  group.classList.toggle('hidden', related.length < 2 || !ticket);
+  group.innerHTML = related.length > 1 ? related.map((item) => {
+    const key = String(item.id || item.client_id);
+    return `<button type="button" class="btn btn-ghost btn-sm" data-map-ticket-key="${esc(key)}" aria-pressed="${key === mapTicketKey}">${esc(item.title)} · ${statusLabel(item.status)}</button>`;
+  }).join('') : '';
+  $$('[data-ticket-legend]').forEach((label) => {
+    label.classList.toggle('hidden', reworkOnly ? !visible.some((item) => item.status === label.dataset.ticketLegend) : !mapShowsStatus(label.dataset.ticketLegend));
+  });
   if (ticket) {
     const asset = state.assets.find((item) => (ticket.asset_id && String(item.id) === String(ticket.asset_id))
       || (ticket.asset_client_id && item.client_id === ticket.asset_client_id));
@@ -275,9 +358,12 @@ function renderMapTickets() {
     $('#map-ticket-address').textContent = ticket.address || ticket.asset_address || asset?.address || 'Endereço não informado';
     $('#map-ticket-status').className = `badge badge-${ticket.status}`;
     $('#map-ticket-status').textContent = statusLabel(ticket.status);
+    $('#map-ticket-rework').textContent = reworkLabel(ticket);
+    $('#map-ticket-rework').classList.toggle('hidden', !reworkLabel(ticket));
   }
-  LiveMap.renderTickets(state.tickets, state.assets, (key) => {
-    mapTicketKey = key;
+  LiveMap.renderTickets(visible, state.assets, (keys) => {
+    mapTicketGroup = keys;
+    if (!keys.includes(mapTicketKey)) mapTicketKey = keys[0];
     renderMapTickets();
     $('#map-ticket-title').focus({ preventScroll: true });
     $('#map-ticket').scrollIntoView({ block: 'nearest' });
@@ -320,7 +406,7 @@ function renderTickets() {
   const activeSummary = container.contains(document.activeElement) ? document.activeElement.closest('summary') : null;
   const focusedDisclosure = activeSummary?.parentElement.dataset.ticketDisclosure;
   const expanded = new Set(Array.from(container.querySelectorAll('details[open]'), (detail) => detail.dataset.ticketDisclosure));
-  const filtered = state.tickets.filter((t) => state.filter === 'todos' || t.status === state.filter);
+  const filtered = state.tickets.filter((t) => ticketMatchesFilter(t, state.filter));
 
   if (!filtered.length) {
     container.innerHTML = '<p class="card-meta">Nenhum chamado encontrado.</p>';
@@ -350,6 +436,7 @@ function renderTickets() {
             <span class="badge badge-${esc(t.status)}">${statusLabel(t.status)}</span>
           </div>
           ${awaitingSync ? '<p class="ticket-sync-state"><strong>Salvo neste aparelho</strong> · Aguardando envio</p>' : ''}
+          ${reworkLabel(t) ? `<p class="ticket-rework-note">${esc(reworkLabel(t))}</p>` : ''}
           ${priority ? `<p class="ticket-priority" data-priority="${esc(t.priority)}">Prioridade <strong>${esc(priority)}</strong></p>` : ''}
           <div class="ticket-links">
             <details data-ticket-disclosure="${esc(detailsKey)}"${expanded.has(detailsKey) ? ' open' : ''}>
@@ -396,16 +483,20 @@ function renderAssets() {
   const type = $('#asset-type-filter').value;
   const status = $('#asset-status-filter').value;
   const labels = { ativo: 'Ativo', defeito: 'Com defeito', manutencao: 'Em manutenção' };
-  const rows = state.assets.filter((a) => (!type || a.type === type) && (!status || a.status === status) &&
+  const grouped = LiveMap.groupAssets(state.assets).map(({ asset }) => asset);
+  const rows = grouped.filter((a) => (!type || type === (LiveMap.isStreetReference(a) ? 'street-reference' : a.type)) && (!status || a.status === status) &&
     matchesText(query, a.code, a.name, a.address, a.neighborhood));
-  $('#asset-count').textContent = `${rows.length} de ${state.assets.length} pontos`;
+  $('#asset-count').textContent = `${rows.length} de ${grouped.length} registros`;
   $('#asset-filters-reset').classList.toggle('hidden', !(query || type || status));
   $('#assets-list').innerHTML = rows.map((a) => {
+    const reference = LiveMap.isStreetReference(a);
+    const typeText = reference ? 'Rua de referência' : a.type === 'poste' ? 'Rua de iluminação' : typeLabel(a.type);
     const coordinates = a.lat != null && a.lng != null && a.lat !== '' && a.lng !== '' &&
       Math.abs(Number(a.lat)) <= 90 && Math.abs(Number(a.lng)) <= 180;
     return `<article class="card workspace-card">
-      <div class="workspace-card-status"><span class="badge badge-type">${typeLabel(a.type)}</span><span class="status-pill ${a.status === 'defeito' ? 'workspace-alert' : a.status === 'manutencao' ? 'badge-em_andamento' : 'status-active'}">${esc(labels[a.status] || a.status || 'Sem situação')}</span></div>
+      <div class="workspace-card-status"><span class="badge badge-type">${typeText}</span><span class="status-pill ${reference || a.status === 'defeito' ? 'workspace-alert' : a.status === 'manutencao' ? 'badge-em_andamento' : 'status-active'}">${reference ? 'A conferir' : esc(labels[a.status] || a.status || 'Sem situação')}</span></div>
       <h3 class="card-title">${esc(a.name || a.code || 'Ponto sem nome')}</h3>
+      ${a.type === 'poste' && !reference ? `<p class="workspace-meta">${esc(a.pole_count)} postes na rua</p>` : ''}
       <p class="workspace-meta">${esc([a.code, a.address !== a.name && a.address, a.neighborhood].filter(Boolean).join(' · ') || 'Sem endereço')}</p>
       ${coordinates || a.notes ? `<details class="workspace-details"><summary>Dados do ponto</summary>
         ${coordinates ? `<p>GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>` : ''}
@@ -537,7 +628,7 @@ function renderReport() {
   const days = Number($('#report-period-filter').value);
   const cutoff = Date.now() - days * 86_400_000;
   const formatDate = (value) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
-  const rows = state.tickets.filter((t) => (!status || t.status === status) && (!days || Date.parse(t.created_at) >= cutoff) &&
+  const rows = state.tickets.filter((t) => ticketMatchesFilter(t, status) && (!days || Date.parse(t.created_at) >= cutoff) &&
     matchesText(query, t.id, t.title, t.assigned_name, t.asset_name, t.asset_code, t.address, t.asset_address, t.materials_used, t.reported_by_name));
   const completed = rows.filter((t) => t.status === 'concluido').length;
   $('#report-count').textContent = `${rows.length} de ${state.tickets.length} chamados · ${completed} ${completed === 1 ? 'concluído' : 'concluídos'}`;
@@ -551,6 +642,7 @@ function renderReport() {
         <div class="workspace-card-status"><span class="ticket-number">${esc(ticketNumberLabel(t))}</span><span class="badge badge-${esc(t.status)}">${statusLabel(t.status)}</span></div>
         <h3 class="card-title">${esc(t.title)}</h3>
         <p class="workspace-meta">${esc(t.address || t.asset_address || t.asset_name || 'Sem endereço')}</p>
+        ${reworkLabel(t) ? `<p class="ticket-rework-note">${esc(reworkLabel(t))}</p>` : ''}
       </div>
       ${t.id ? `<div class="report-actions"><button type="button" class="btn btn-sm btn-edit" data-dialog-origin="chamado-${t.id}" aria-label="Editar chamado #${t.id}" onclick="openReportEditModal(${t.id}, this)">${editIcon} Editar</button></div>` : ''}
       <details class="workspace-details report-details" data-report-record="${esc(key)}"${expanded.has(key) ? ' open' : ''}>
@@ -570,6 +662,7 @@ function renderReport() {
 function renderAll() {
   const focusedOrigin = document.activeElement?.dataset.dialogOrigin;
   updateNetworkUI();
+  reworkByTicket = indexRework(state.tickets);
   renderKPIs();
   if ($('#tab-mapa').classList.contains('active')) {
     LiveMap.renderAssets(state.assets);
@@ -581,10 +674,133 @@ function renderAll() {
   if (focusedOrigin) (findDialogOrigin(focusedOrigin) || $('.tab.active'))?.focus({ preventScroll: true });
 }
 
-const panelRenderers = { chamados: renderTickets, ativos: renderAssets, relatorio: renderReport, equipe: renderTecnicos, materiais: renderMateriais };
+const panelRenderers = { chamados: renderTickets, ativos: renderAssets, expansao: renderExpansion, relatorio: renderReport, equipe: renderTecnicos, materiais: renderMateriais };
 function renderActivePanel() {
   panelRenderers[$('.tab.active').dataset.tab]?.();
 }
+
+const expansionBaseline = 800;
+const streetsToSurvey = ['Rua Francisco Suertegaray', 'Rua Sião'];
+let expansion = OfflineSync.getExpansion();
+let expansionLoading = false;
+let expansionMessage = '';
+
+function expansionStage(entry) {
+  if (!entry.planned) return 'survey';
+  return entry.converted === entry.planned ? 'done' : 'work';
+}
+
+function streetMapUrl(street, neighborhood) {
+  const address = [street, neighborhood, 'Quaraí, RS'].filter(Boolean).join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+}
+
+function renderExpansion() {
+  const converted = expansion.reduce((total, entry) => total + entry.converted, 0);
+  $('#expansion-done').textContent = converted.toLocaleString('pt-BR');
+  $('#expansion-remaining').textContent = Math.max(0, expansionBaseline - converted).toLocaleString('pt-BR');
+  const query = foldSearchText($('#expansion-search').value.trim());
+  const stage = $('#expansion-filter').value;
+  const rows = expansion.filter((entry) => (!stage || expansionStage(entry) === stage) && matchesText(query, entry.street, entry.neighborhood));
+  $('#expansion-status').textContent = expansionMessage || (expansionLoading ? 'Carregando ruas…' : '');
+  const stages = { survey: 'A vistoriar', work: 'A converter', done: 'Concluída' };
+  $('#expansion-list').innerHTML = rows.map((entry) => `
+    <article class="card workspace-card">
+      <div class="workspace-card-status"><span class="status-pill ${expansionStage(entry) === 'done' ? 'status-active' : 'badge-em_andamento'}">${stages[expansionStage(entry)]}</span></div>
+      <h3 class="card-title">${esc(entry.street)}</h3>
+      ${entry.neighborhood ? `<p class="workspace-meta">${esc(entry.neighborhood)}</p>` : ''}
+      ${entry.planned ? `<p class="workspace-meta"><strong>${entry.converted}</strong> de <strong>${entry.planned}</strong> pontos convertidos</p>` : ''}
+      <div class="card-actions">
+        <a class="btn btn-ghost btn-sm" href="${esc(streetMapUrl(entry.street, entry.neighborhood))}" target="_blank" rel="noopener noreferrer">Google Maps</a>
+        ${isManager() ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="expansion-${entry.id}" data-expansion-id="${entry.id}">${editIcon} Editar</button>` : ''}
+      </div>
+    </article>`).join('') || (expansionLoading ? '' : '<p class="catalog-empty">Nenhuma rua registrada para esta consulta.</p>');
+  const suggested = streetsToSurvey.filter((street) => {
+    const name = foldSearchText(street);
+    return !expansion.some((entry) => foldSearchText(entry.street) === name)
+      && !state.assets.some((asset) => foldSearchText(asset.name || '') === name || foldSearchText(asset.address || '') === name);
+  });
+  $('#expansion-suggestions').innerHTML = suggested.length ? `
+    <h3>Ruas para conferir</h3>
+    <ul>${suggested.map((street) => `<li><span>${esc(street)} · Nova Aurora</span>
+      <div class="card-actions"><a class="btn btn-ghost btn-sm" href="${esc(streetMapUrl(street, 'Nova Aurora'))}" target="_blank" rel="noopener noreferrer">Google Maps</a>
+      ${isManager() ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="survey-${streetsToSurvey.indexOf(street)}" data-survey-index="${streetsToSurvey.indexOf(street)}">Incluir na vistoria</button>` : ''}</div>
+    </li>`).join('')}</ul>` : '';
+}
+
+async function refreshExpansion() {
+  const token = state.token;
+  if (!token || expansionLoading) return;
+  expansionMessage = '';
+  if (!navigator.onLine) {
+    expansionMessage = 'Sem conexão. Consulte os dados salvos neste aparelho.';
+    renderExpansion();
+    return;
+  }
+  expansionLoading = true;
+  renderExpansion();
+  try {
+    const entries = await api('/api/expansion');
+    if (state.token !== token) return;
+    expansion = entries;
+    OfflineSync.saveExpansion(entries);
+  } catch {
+    expansionMessage = 'Não foi possível atualizar as ruas. Confira a conexão.';
+  } finally {
+    expansionLoading = false;
+    if (state.token === token) renderExpansion();
+  }
+}
+
+function openExpansion(trigger, entry, suggestion) {
+  $('#modal-expansion-title').textContent = entry ? 'Editar rua' : 'Registrar rua';
+  $('#expansion-id').value = entry?.id || '';
+  $('#expansion-street').value = entry?.street || suggestion || '';
+  $('#expansion-neighborhood').value = entry?.neighborhood || (suggestion ? 'Nova Aurora' : '');
+  $('#expansion-planned').value = entry?.planned ?? 0;
+  $('#expansion-converted').value = entry?.converted ?? 0;
+  $('#expansion-error').classList.add('hidden');
+  showOriginDialog('modal-expansion', trigger);
+}
+
+$('#expansion-search').addEventListener('input', renderExpansion);
+$('#expansion-filter').addEventListener('change', renderExpansion);
+$('#expansion-new').addEventListener('click', (event) => openExpansion(event.currentTarget));
+$('#expansion-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-expansion-id]');
+  if (button && isManager()) openExpansion(button, expansion.find((entry) => String(entry.id) === button.dataset.expansionId));
+});
+$('#expansion-suggestions').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-survey-index]');
+  if (button && isManager()) openExpansion(button, null, streetsToSurvey[button.dataset.surveyIndex]);
+});
+$('#form-expansion').addEventListener('submit', guardSubmit('form-expansion', 'button[type="submit"]', async () => {
+  const dialog = originDialog;
+  const id = $('#expansion-id').value;
+  const payload = {
+    street: $('#expansion-street').value.trim(),
+    neighborhood: $('#expansion-neighborhood').value.trim(),
+    planned: $('#expansion-planned').valueAsNumber,
+    converted: $('#expansion-converted').valueAsNumber
+  };
+  const error = $('#expansion-error');
+  error.classList.add('hidden');
+  try {
+    if (!navigator.onLine) throw new Error('Conecte-se à internet para registrar a vistoria.');
+    if (payload.converted > payload.planned) throw new Error('Os pontos convertidos não podem superar os planejados.');
+    const saved = await api(id ? `/api/expansion/${id}` : '/api/expansion', {
+      method: id ? 'PATCH' : 'POST', body: JSON.stringify(payload)
+    });
+    expansion = [...expansion.filter((entry) => entry.id !== saved.id), saved]
+      .sort((a, b) => a.street.localeCompare(b.street, 'pt-BR'));
+    OfflineSync.saveExpansion(expansion);
+    await returnOriginDialog(dialog, `${saved.street} salva.`);
+    renderExpansion();
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.classList.remove('hidden');
+  }
+}));
 
 let originDialog;
 
@@ -625,6 +841,7 @@ function showOriginDialog(id, trigger) {
 }
 
 function hideOriginDialog(dialog, restoreFocus = true) {
+  if (dialog.modal.id === 'modal-ticket') closeTicketPicker();
   dialog.modal.classList.add('hidden');
   dialog.modal.classList.remove('origin-dialog');
   dialog.modal.removeAttribute('aria-modal');
@@ -671,7 +888,15 @@ async function returnOriginDialog(dialog, message, type = 'success') {
   if (message) showToast(message, type);
 }
 
-function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = null, trigger) {
+function updateAssetPoleCount() {
+  const street = $('#asset-type').value === 'poste';
+  $('#asset-name-label').textContent = street ? 'Nome da rua' : 'Nome ou referência';
+  $('#asset-name').placeholder = street ? 'Ex.: Rua General Canabarro' : 'Ex.: Escola municipal';
+  $('#asset-pole-count').disabled = !street;
+  $('#asset-pole-count-field').classList.toggle('hidden', !street);
+}
+
+function openAssetModal(lat, lng, asset = null, trigger) {
   $('#asset-error').classList.add('hidden');
   $('#asset-edit-cid').value = asset ? asset.client_id || '' : '';
   $('#asset-edit-id').value = asset ? asset.id || '' : '';
@@ -680,12 +905,15 @@ function openAssetModal(lat = QUARAI_COORDS[0], lng = QUARAI_COORDS[1], asset = 
   $('#asset-type').value = asset ? asset.type : 'poste';
   $('#asset-code').value = asset ? asset.code : '';
   $('#asset-name').value = asset ? asset.name : '';
+  $('#asset-pole-count').value = asset?.pole_count ?? '';
+  updateAssetPoleCount();
   $('#asset-address').value = asset ? asset.address || '' : '';
   $('#asset-neighborhood').value = asset ? asset.neighborhood || '' : '';
   $('#asset-status').value = asset ? asset.status : 'ativo';
   $('#asset-notes').value = asset ? asset.notes || '' : '';
-  $('#asset-lat').value = Number(lat).toFixed(6);
-  $('#asset-lng').value = Number(lng).toFixed(6);
+  const coordinates = LiveMap.validPoint(lat, lng);
+  $('#asset-lat').value = coordinates ? Number(lat).toFixed(6) : '';
+  $('#asset-lng').value = coordinates ? Number(lng).toFixed(6) : '';
   $('#coordinate-announcement').textContent = '';
   showOriginDialog('modal-asset', trigger);
 }
@@ -698,28 +926,31 @@ window.openAssetEdit = (id, trigger) => {
 
 function openTicketModal(trigger) {
   const assetSel = $('#ticket-asset');
-  if (!state.assets.length) {
-    assetSel.innerHTML = '<option value="">Cadastre um ponto no mapa primeiro</option>';
-  } else {
+  const unlinked = '<option value="">Sem ponto cadastrado</option>';
+  assetSel.innerHTML = unlinked;
+  if (state.assets.length) {
     const groups = [
       { type: 'predio_prefeitura', label: 'Prédios da Prefeitura' },
-      { type: 'poste', label: 'Postes / Ruas' },
+      { type: 'poste', label: 'Ruas de iluminação' },
       { type: 'casa_populacao', label: 'Casas da População' }
     ];
-    assetSel.innerHTML = groups
+    const mapped = LiveMap.groupAssets(state.assets).map(({ asset }) => asset);
+    assetSel.innerHTML = unlinked + groups
       .map((g) => {
-        const items = state.assets.filter((a) => a.type === g.type);
+        const items = mapped.filter((a) => a.type === g.type);
         if (!items.length) return '';
         const opts = items
           .map((a) => {
-            const est = a.estimated_poles ? ` (~${a.estimated_poles} postes)` : '';
-            return `<option value="${esc(a.id)}" data-cid="${esc(a.client_id)}">${esc(a.code)} — ${esc(a.name)}${est}</option>`;
+            const count = a.type === 'poste' && a.pole_count != null ? ` (${a.pole_count} postes)` : '';
+            return `<option value="${esc(a.id)}" data-cid="${esc(a.client_id)}">${esc(a.code)} — ${esc(a.name)}${count}</option>`;
           })
           .join('');
         return `<optgroup label="${g.label} (${items.length})">${opts}</optgroup>`;
       })
       .join('');
   }
+  ticketPoint = null;
+  showTicketPosition();
 
   const techSel = $('#ticket-tech');
   techSel.innerHTML =
@@ -931,6 +1162,7 @@ window.openResolveModal = (id, cid, trigger) => {
   $('#resolve-photo').closest('.photo-drop').classList.remove('has-file');
   state.compressedPhoto = '';
   $('#resolve-error').classList.add('hidden');
+  $('#resolve-location-note').classList.toggle('hidden', state.user?.role !== 'tecnico');
   showOriginDialog('modal-resolve', trigger);
 };
 
@@ -1014,6 +1246,39 @@ function getGPS({ precise = true } = {}) {
       { enableHighAccuracy: precise, timeout: 6000, maximumAge: precise ? 0 : 10_000 }
     );
   });
+}
+
+const fieldGpsAccuracy = 25;
+let mapPositionRequested = false;
+let mapPositionVersion = 0;
+
+async function locateMap({ manual = false } = {}) {
+  if (!state.token || (!manual && mapPositionRequested)) return;
+  mapPositionRequested = true;
+  const request = ++mapPositionVersion;
+  const button = $('#map-device-location');
+  const status = $('#map-device-status');
+  button.disabled = true;
+  if (manual) {
+    status.textContent = 'Buscando a localização…';
+    status.classList.remove('hidden');
+  }
+  const position = await getGPS();
+  if (request !== mapPositionVersion) return;
+  button.disabled = false;
+  if (position && LiveMap.validPoint(position.lat, position.lng)) {
+    LiveMap.setDevicePosition(position);
+    status.textContent = `Localização do aparelho · margem de ${Math.round(position.accuracy)} m.`;
+    status.classList.remove('hidden');
+    if (manual) await showMap({ requested: true });
+  } else if (manual) {
+    status.textContent = 'Localização indisponível. Confira a permissão de GPS do navegador.';
+  }
+}
+
+function canUseFieldPosition(point) {
+  return Boolean(point && LiveMap.validPoint(point.lat, point.lng)
+    && Number.isFinite(point.accuracy) && point.accuracy >= 0 && point.accuracy <= fieldGpsAccuracy);
 }
 
 window.startTicket = async (id, cid) => {
@@ -1149,6 +1414,9 @@ function connectRealtime() {
   ['tickets', 'assets', 'materials', 'team'].forEach((evt) => {
     sseSource.addEventListener(evt, scheduleRealtimeReload);
   });
+  source.addEventListener('expansion', () => {
+    if (sseSource === source && $('#tab-expansao').classList.contains('active')) refreshExpansion();
+  });
   source.addEventListener('live-team', (event) => {
     if (sseSource !== source) return;
     const team = JSON.parse(event.data);
@@ -1177,6 +1445,67 @@ function disconnectRealtime() {
 }
 
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+const installedMode = matchMedia('(display-mode: standalone)');
+const installButtons = $$('[data-install-help]');
+let installPrompt;
+let installedFromPage = false;
+
+function updateInstallButtons() {
+  const installed = installedFromPage || installedMode.matches || navigator.standalone;
+  for (const button of installButtons) {
+    button.classList.toggle('hidden', Boolean(installed));
+    if (installed) {
+      document.getElementById(button.dataset.installHelp).classList.add('hidden');
+      button.setAttribute('aria-expanded', 'false');
+    }
+  }
+}
+
+function showInstallHelp(button) {
+  const help = document.getElementById(button.dataset.installHelp);
+  if (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    help.textContent = 'No iPhone ou iPad, abra no Safari e toque em Compartilhar → Adicionar à Tela de Início.';
+  } else if (/Android/i.test(navigator.userAgent)) {
+    help.textContent = 'No Chrome, toque em ⋮ → Instalar e criar atalho → Instalar.';
+  } else {
+    help.textContent = 'No Chrome, abra ⋮ → Transmitir, salvar e compartilhar → Instalar página como app.';
+  }
+  help.classList.toggle('hidden');
+  button.setAttribute('aria-expanded', String(!help.classList.contains('hidden')));
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  installedFromPage = true;
+  installPrompt = undefined;
+  updateInstallButtons();
+});
+installedMode.addEventListener('change', updateInstallButtons);
+for (const button of installButtons) {
+  button.addEventListener('click', async () => {
+    if (!installPrompt) {
+      showInstallHelp(button);
+      return;
+    }
+    const prompt = installPrompt;
+    installPrompt = undefined;
+    installButtons.forEach((control) => { control.disabled = true; });
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice.outcome === 'accepted') installedFromPage = true;
+    } catch {
+      showInstallHelp(button);
+    } finally {
+      installButtons.forEach((control) => { control.disabled = false; });
+      updateInstallButtons();
+    }
+  });
+}
+updateInstallButtons();
 const logoEasing = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const logoFlightEasing = 'cubic-bezier(0.4, 0, 0.2, 1)';
 let finishLogoFlight;
@@ -1286,6 +1615,11 @@ function logout() {
   state.token = '';
   state.user = null;
   mapTicketKey = undefined;
+  mapPositionRequested = false;
+  mapPositionVersion++;
+  LiveMap.setDevicePosition(null);
+  $('#map-device-location').disabled = false;
+  $('#map-device-status').classList.add('hidden');
   $('#map-ticket').classList.add('hidden');
   disconnectRealtime();
   $('#app-shell').classList.add('hidden');
@@ -1305,17 +1639,30 @@ async function showMap({ requested = false } = {}) {
 }
 
 $('#map-load').addEventListener('click', () => showMap({ requested: true }));
+$('#map-device-location').addEventListener('click', () => locateMap({ manual: true }));
+$('#map-view').addEventListener('change', () => {
+  renderMapTickets();
+  renderLiveMap();
+});
 $('#map-ticket-close').addEventListener('click', () => {
   const key = mapTicketKey;
   mapTicketKey = undefined;
+  mapTicketGroup = [];
   renderMapTickets();
   LiveMap.focusTicket(key);
+});
+$('#map-ticket-group').addEventListener('click', (event) => {
+  const control = event.target.closest('[data-map-ticket-key]');
+  if (!control) return;
+  mapTicketKey = control.dataset.mapTicketKey;
+  renderMapTickets();
+  $('#map-ticket-title').focus({ preventScroll: true });
 });
 $('#map-ticket-open').addEventListener('click', async () => {
   const key = mapTicketKey;
   if (!key) return;
   const ticket = state.tickets.find((item) => String(item.id || item.client_id) === key);
-  if (state.filter !== 'todos' && state.filter !== ticket?.status) $('.pill[data-filter="todos"]').click();
+  if (ticket && !ticketMatchesFilter(ticket, state.filter)) $('.pill[data-filter="todos"]').click();
   await selectPanel($('#aba-chamados'));
   const card = document.getElementById(`ticket-${key}`);
   if (!card?.getClientRects().length) return;
@@ -1332,6 +1679,7 @@ function enterApp(origin) {
   if ($('.tab.active').classList.contains('hidden')) selectPanel($('#aba-mapa'), false);
   if (origin) flyLogo($('#header-logo'), origin);
   if ($('#tab-mapa').classList.contains('active')) showMap();
+  locateMap();
   loadData();
   connectRealtime();
 }
@@ -1417,6 +1765,7 @@ async function selectPanel(button, animate = true) {
     renderLiveMap();
     await showMap();
   }
+  if (button.dataset.tab === 'expansao') refreshExpansion();
 }
 
 window.locateMappedAsset = async (id) => {
@@ -1524,14 +1873,18 @@ document.addEventListener('click', (event) => {
 $('#btn-new-asset').addEventListener('click', (event) => {
   openAssetModal(undefined, undefined, null, event.currentTarget);
 });
+$('#asset-type').addEventListener('change', updateAssetPoleCount);
 $('#btn-add-pin-gps').addEventListener('click', async (event) => {
   const button = event.currentTarget;
   button.disabled = true;
   try {
     const gps = await getGPS();
     if (!button.getClientRects().length || !isManager() || originDialog) return;
-    openAssetModal(gps?.lat, gps?.lng, null, button);
-    if (!gps) showToast('GPS indisponível. Confira as coordenadas antes de salvar.', 'warning');
+    if (canUseFieldPosition(gps)) openAssetModal(gps.lat, gps.lng, null, button);
+    else {
+      openAssetModal(undefined, undefined, null, button);
+      showToast('GPS sem precisão suficiente. Informe as coordenadas conferidas ou marque o local no mapa.', 'warning');
+    }
   } finally {
     button.disabled = false;
   }
@@ -1543,8 +1896,8 @@ $('#btn-asset-gps').addEventListener('click', async (event) => {
   try {
     const gps = await getGPS();
     if (originDialog !== dialog || dialog?.closing) return;
-    if (!gps) {
-      showToast('Não foi possível obter a localização.', 'warning');
+    if (!canUseFieldPosition(gps)) {
+      showToast('GPS sem precisão suficiente. Confira o local antes de salvar.', 'warning');
       return;
     }
     $('#asset-lat').value = gps.lat.toFixed(6);
@@ -1559,7 +1912,8 @@ const coordinateIncrement = 0.0001;
 function nudgeCoordinate(input, direction) {
   const limit = Number(input.dataset.limit);
   const current = input.valueAsNumber;
-  const next = (Number.isFinite(current) ? current : 0) + direction * coordinateIncrement;
+  if (!Number.isFinite(current)) return;
+  const next = current + direction * coordinateIncrement;
   input.value = Math.max(-limit, Math.min(limit, next)).toFixed(6);
 }
 
@@ -1598,6 +1952,8 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
     lat: Number($('#asset-lat').value),
     lng: Number($('#asset-lng').value),
     status: $('#asset-status').value,
+    pole_count: $('#asset-type').value === 'poste' && $('#asset-pole-count').value !== ''
+      ? $('#asset-pole-count').valueAsNumber : null,
     notes: $('#asset-notes').value.trim()
   };
 
@@ -1635,6 +1991,88 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
 
 $('#btn-new-ticket').addEventListener('click', (event) => openTicketModal(event.currentTarget));
 
+function ticketAsset() {
+  const option = $('#ticket-asset').selectedOptions[0];
+  return state.assets.find((asset) => (option?.value && String(asset.id) === option.value)
+    || (option?.dataset.cid && asset.client_id === option.dataset.cid));
+}
+
+function showTicketPosition(message) {
+  const asset = ticketAsset();
+  $('#ticket-position-status').textContent = message
+    || (asset && LiveMap.validPoint(asset.lat, asset.lng)
+      ? 'O chamado usará a referência cadastrada. Marque o local exato, se souber.'
+      : 'Marque o local para exibir este chamado no mapa.');
+}
+
+function closeTicketPicker(restoreFocus = false) {
+  LiveMap.closePicker();
+  $('#ticket-picker').classList.add('hidden');
+  $('#ticket-map-center').disabled = true;
+  const trigger = $('#ticket-pick-point');
+  trigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) trigger.focus({ preventScroll: true });
+}
+
+function chooseTicketPoint({ lat, lng }) {
+  ticketPoint = { lat, lng };
+  showTicketPosition('Local marcado para este chamado.');
+  closeTicketPicker(true);
+}
+
+$('#ticket-asset').addEventListener('change', () => {
+  ticketPoint = null;
+  closeTicketPicker();
+  showTicketPosition();
+});
+$('#ticket-pick-point').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  if (button.getAttribute('aria-expanded') === 'true') {
+    closeTicketPicker();
+    return;
+  }
+  button.setAttribute('aria-expanded', 'true');
+  $('#ticket-picker').classList.remove('hidden');
+  const status = $('#ticket-picker-status');
+  status.textContent = 'Carregando mapa…';
+  const dialog = originDialog;
+  try {
+    const loaded = await LiveMap.openPicker($('#ticket-picker-map'), ticketPoint || ticketAsset(), chooseTicketPoint);
+    if (!loaded || originDialog !== dialog) return;
+    status.textContent = 'Toque no local ou mova o mapa e use o centro.';
+    $('#ticket-map-center').disabled = false;
+  } catch {
+    if (originDialog === dialog) status.textContent = 'Mapa indisponível. Tente abrir novamente ou use o GPS.';
+  }
+});
+$('#ticket-picker-close').addEventListener('click', () => closeTicketPicker(true));
+$('#ticket-map-center').addEventListener('click', () => {
+  const point = LiveMap.pickerCenter();
+  if (point) chooseTicketPoint(point);
+});
+$('#ticket-use-gps').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const dialog = originDialog;
+  button.disabled = true;
+  showTicketPosition('Buscando a localização do aparelho…');
+  try {
+    const point = await getGPS();
+    if (originDialog !== dialog) return;
+    if (canUseFieldPosition(point)) {
+      const pickerWasOpen = !$('#ticket-picker').classList.contains('hidden');
+      ticketPoint = { lat: point.lat, lng: point.lng };
+      showTicketPosition('Local marcado com o GPS do aparelho.');
+      closeTicketPicker(pickerWasOpen);
+    } else {
+      showTicketPosition(ticketPoint
+        ? 'GPS indisponível. O ponto marcado continua selecionado.'
+        : 'GPS sem precisão suficiente. Escolha o local no mapa ou selecione um ponto cadastrado.');
+    }
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $('#ticket-photo').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -1658,6 +2096,8 @@ $('#form-ticket').addEventListener('submit', guardSubmit('form-ticket', 'button[
     client_id: OfflineSync.uuid(),
     asset_id: assetOpt && assetOpt.value ? Number(assetOpt.value) : null,
     asset_client_id: assetOpt ? assetOpt.dataset.cid : null,
+    lat: ticketPoint?.lat,
+    lng: ticketPoint?.lng,
     title: $('#ticket-title').value.trim(),
     address: fullAddress,
     description: $('#ticket-desc').value.trim(),
@@ -1711,6 +2151,8 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
   const id = $('#resolve-ticket-id').value;
   const cid = $('#resolve-ticket-cid').value;
   const { materials_used, materials_detail } = collectResolveMaterials();
+  const gps = state.user?.role === 'tecnico' ? await getGPS() : null;
+  if (originDialog !== dialog) return;
 
   const payload = {
     id: id ? Number(id) : undefined,
@@ -1719,6 +2161,7 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
     resolution_notes: $('#resolve-notes').value.trim(),
     materials_used,
     materials_detail,
+    repair_position: canUseFieldPosition(gps) ? gps : undefined,
     photo_after: state.compressedPhoto || undefined
   };
 
@@ -1909,6 +2352,7 @@ window.addEventListener('online', () => {
   updateNetworkUI();
   if (!document.hidden) {
     loadData();
+    if ($('#tab-expansao').classList.contains('active')) refreshExpansion();
     if (!sseSource) connectRealtime();
   }
 });
