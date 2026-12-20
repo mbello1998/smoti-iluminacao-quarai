@@ -241,44 +241,43 @@ app.get('/api/tickets', authMiddleware, async (req, res) => {
 
 app.post('/api/tickets', authMiddleware, requireManager, async (req, res) => {
   try {
-    const ticket = await db.upsertTicket(req.body, req.user);
+    const ticket = await db.upsertTicket({ ...req.body, id: undefined, status: 'aberto' }, req.user);
     broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
+
+function ticketCompletion(body) {
+  return {
+    id: body.id,
+    client_id: body.client_id,
+    status: 'concluido',
+    resolution_notes: body.resolution_notes,
+    materials_used: body.materials_used,
+    materials_detail: body.materials_detail,
+    photo_after: body.photo_after,
+    lat: body.lat,
+    lng: body.lng,
+    repair_position: body.repair_position
+  };
+}
 
 app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
   try {
     const body = { ...req.body, id: Number(req.params.id) };
     if (req.user.role === 'tecnico') {
+      const account = await db.findActiveUserById(req.user.id);
+      if (account?.role !== 'tecnico') return res.status(403).json({ error: 'Conta de técnico indisponível' });
       if (body.status === 'em_andamento') {
-        const account = await db.findActiveUserById(req.user.id);
-        if (account?.id !== req.user.id) return res.status(403).json({ error: 'Conta de técnico indisponível' });
         const accepted = await db.acceptTicket(body, account);
         if (!accepted) return res.status(409).json({ error: 'Este chamado já saiu da fila' });
         broadcast('tickets', { id: accepted.id });
         return res.json(accepted);
       }
-      if (body.status === 'concluido' && !await db.canFinishTicket(body, req.user.id)) {
-        return res.status(409).json({ error: 'Este atendimento não está atribuído à sua conta' });
-      }
-      if (body.repair_position && !await db.findActiveUserById(req.user.id)) {
-        return res.status(403).json({ error: 'Conta de técnico indisponível' });
-      }
-      const allowed = {
-        id: body.id,
-        status: body.status,
-        resolution_notes: body.resolution_notes,
-        materials_used: body.materials_used,
-        materials_detail: body.materials_detail,
-        photo_after: body.photo_after,
-        lat: body.lat,
-        lng: body.lng,
-        repair_position: body.repair_position
-      };
-      const ticket = await db.upsertTicket(allowed, req.user);
+      if (body.status !== 'concluido') return res.status(400).json({ error: 'Informe se deseja aceitar ou concluir o chamado.' });
+      const ticket = await db.upsertTicket(ticketCompletion(body), account);
       liveTeam.reconcileTicket(ticket);
       broadcast('tickets', { id: ticket.id });
       return res.json(ticket);
@@ -288,7 +287,7 @@ app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
     broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -306,7 +305,7 @@ app.patch('/api/tickets/:id/reject', authMiddleware, async (req, res) => {
     broadcast('tickets', { id: ticket.id });
     res.json(ticket);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -325,17 +324,22 @@ app.patch('/api/tickets/:id/edit', authMiddleware, requireManager, async (req, r
 app.post('/api/sync', authMiddleware, async (req, res) => {
   try {
     const { assets = [], tickets = [] } = req.body || {};
+    const conflicts = new Set();
     if (req.user.role === 'chefe' || req.user.role === 'adjunto') {
       for (const a of assets) {
         await db.upsertAsset(a, req.user.id);
       }
       for (const t of tickets) {
-        liveTeam.reconcileTicket(await db.upsertTicket(t, req.user));
+        try {
+          liveTeam.reconcileTicket(await db.upsertTicket(t, req.user));
+        } catch (err) {
+          if (err.status !== 409) throw err;
+          conflicts.add(t.id || t.client_id);
+        }
       }
     } else {
       const account = await db.findActiveUserById(req.user.id);
-      if (account?.id !== req.user.id) return res.status(403).json({ error: 'Conta de técnico indisponível' });
-      const conflicts = new Set();
+      if (account?.role !== 'tecnico') return res.status(403).json({ error: 'Conta de técnico indisponível' });
       for (const t of tickets) {
         const key = t.id || t.client_id;
         if (conflicts.has(key)) continue;
@@ -343,32 +347,22 @@ app.post('/api/sync', authMiddleware, async (req, res) => {
           if (!await db.acceptTicket(t, account)) conflicts.add(key);
           continue;
         }
-        if (t.status === 'concluido' && !await db.canFinishTicket(t, account.id)) {
+        if (t.status !== 'concluido') {
           conflicts.add(key);
           continue;
         }
-        liveTeam.reconcileTicket(await db.upsertTicket(
-          {
-            id: t.id,
-            client_id: t.client_id,
-            status: t.status,
-            resolution_notes: t.resolution_notes,
-            materials_used: t.materials_used,
-            materials_detail: t.materials_detail,
-            photo_after: t.photo_after,
-            lat: t.lat,
-            lng: t.lng,
-            repair_position: t.repair_position
-          },
-          req.user
-        ));
+        try {
+          liveTeam.reconcileTicket(await db.upsertTicket(ticketCompletion(t), account));
+        } catch (err) {
+          if (err.status !== 409) throw err;
+          conflicts.add(key);
+        }
       }
-      res.locals.ticketConflicts = [...conflicts];
     }
     const [freshAssets, freshTickets] = await Promise.all([db.listAssets(), db.listTickets()]);
     if (assets.length) broadcast('assets', {});
     if (tickets.length) broadcast('tickets', {});
-    res.json({ ok: true, assets: freshAssets, tickets: freshTickets, ticketConflicts: res.locals.ticketConflicts || [] });
+    res.json({ ok: true, assets: freshAssets, tickets: freshTickets, ticketConflicts: [...conflicts] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

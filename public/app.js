@@ -260,7 +260,6 @@ function renderLiveMap() {
   const connection = state.liveConnected ? 'live' : !navigator.onLine ? 'offline' : state.liveError ? 'retrying' : 'connecting';
   const showTechnicians = mapShowsStatus('em_andamento');
   $('#map-gps-legend').classList.toggle('hidden', !showTechnicians);
-  $('.map-team').classList.toggle('hidden', $('#map-view').value === 'assets');
   LiveMap.renderTeam({
     connection, online: state.onlineTechs, positions: showTechnicians ? state.livePositions : [], tickets: state.tickets
   });
@@ -270,6 +269,49 @@ let mapTicketKey;
 let mapTicketGroup = [];
 let ticketPoint;
 let reworkByTicket = new Map();
+let mapRoadQuery = '';
+const mapRoadViews = new Set(['roads', 'counted', 'survey']);
+
+function normalizeRoadQuery(value) {
+  return foldSearchText(value || '').replace(/\b([a-z]{2})[\s-]*(\d{2,3})\b/g, '$1$2')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function renderMapAssets() {
+  const view = $('#map-view').value;
+  const roadsOnly = mapRoadViews.has(view);
+  const query = normalizeRoadQuery(mapRoadQuery);
+  const terms = query.split(' ');
+  const rows = LiveMap.groupAssets(state.assets).filter(({ asset }) => {
+    if (!roadsOnly) return true;
+    if (asset.type !== 'poste') return false;
+    const reference = LiveMap.isStreetReference(asset);
+    if ((view === 'counted' && reference) || (view === 'survey' && !reference)) return false;
+    const fields = [asset.name, asset.address, asset.neighborhood, asset.code].map(normalizeRoadQuery);
+    return terms.every((term) => fields.some((field) => field.includes(term)));
+  });
+  const mapped = rows.filter(({ asset }) => LiveMap.validPoint(asset.lat, asset.lng));
+  $('#map-road-results').classList.toggle('hidden', !roadsOnly);
+  const google = $('#map-road-google');
+  google.href = LiveMap.googleSearch(mapRoadQuery ? `${mapRoadQuery}, Quaraí, RS` : 'Quaraí, RS');
+  google.classList.toggle('hidden', !mapRoadQuery);
+  $('#map-road-add').classList.toggle('hidden', !isManager() || !query || rows.length > 0 || view !== 'roads');
+  if (roadsOnly) {
+    const total = mapped.length === 1 ? '1 via no mapa' : `${mapped.length} vias no mapa`;
+    const missing = rows.length - mapped.length;
+    const status = $('#map-road-status');
+    const message = rows.length
+      ? [total, missing ? `${missing} sem coordenadas` : ''].filter(Boolean).join(' · ')
+      : 'Nenhuma via encontrada com este filtro.';
+    if (status.textContent !== message) status.textContent = message;
+  }
+  $$('[data-map-asset-legend]').forEach((label) => {
+    const category = label.dataset.mapAssetLegend;
+    label.classList.toggle('hidden', roadsOnly && (category === 'other' || (view !== 'roads' && category !== view)));
+  });
+  LiveMap.renderAssets(state.assets, mapped);
+  return mapped;
+}
 
 function reworkAddress(ticket) {
   const value = foldSearchText(ticket.address || '');
@@ -335,8 +377,9 @@ function mapShowsStatus(status) {
 }
 
 function renderMapTickets() {
-  const reworkOnly = $('#map-view').value === 'rework';
-  $('#map').dataset.view = $('#map-view').value;
+  const view = $('#map-view').value;
+  const reworkOnly = view === 'rework';
+  $('#map').classList.toggle('map-assets-only', mapRoadViews.has(view) || view === 'assets');
   const visible = state.tickets.filter((item) => reworkOnly ? ticketMatchesFilter(item, 'rework') : mapShowsStatus(item.status));
   const ticket = visible.find((item) => String(item.id || item.client_id) === mapTicketKey);
   if (!ticket) mapTicketKey = undefined;
@@ -415,9 +458,10 @@ function renderTickets() {
 
   container.innerHTML = filtered
     .map((t) => {
-      const canStart = t.status === 'aberto';
       const technician = state.user?.role === 'tecnico';
-      const canFinish = t.status === 'em_andamento' && (!technician || t.assigned_to == null || Number(t.assigned_to) === Number(state.user.id));
+      const canStart = technician && t.status === 'aberto';
+      const canFinish = technician && t.status === 'em_andamento' && Number(t.assigned_to) === Number(state.user.id);
+      const canReject = t.id && t.status !== 'concluido' && (isManager() || canStart || canFinish);
       const key = t.id || t.client_id;
       const awaitingSync = pending.has(String(t.id)) || pending.has(String(t.client_id));
       const detailsKey = `details-${key}`;
@@ -460,10 +504,10 @@ function renderTickets() {
               </ul>
             </details>` : ''}
           </div>
-          ${canStart || canFinish ? `<div class="card-actions ticket-actions">
+          ${canStart || canFinish || canReject ? `<div class="card-actions ticket-actions">
             ${canStart ? `<button type="button" class="btn btn-primary btn-sm" data-ticket-cid="${esc(t.client_id)}" onclick="startTicket(${t.id || 'null'}, this.dataset.ticketCid)">Iniciar atendimento</button>` : ''}
             ${canFinish ? `<button type="button" class="btn btn-positive btn-sm" data-dialog-origin="concluir-${esc(key)}" data-ticket-cid="${esc(t.client_id)}" onclick="openResolveModal(${t.id || 'null'}, this.dataset.ticketCid, this)">Concluir + Foto</button>` : ''}
-            ${t.id ? `<button type="button" class="btn btn-danger btn-sm" data-dialog-origin="recusar-${t.id}" onclick="openRejectModal(${t.id}, this)">Recusar</button>` : ''}
+            ${canReject ? `<button type="button" class="btn btn-danger btn-sm" data-dialog-origin="recusar-${t.id}" onclick="openRejectModal(${t.id}, this)">Recusar</button>` : ''}
           </div>` : ''}
         </article>
       `;
@@ -665,7 +709,7 @@ function renderAll() {
   reworkByTicket = indexRework(state.tickets);
   renderKPIs();
   if ($('#tab-mapa').classList.contains('active')) {
-    LiveMap.renderAssets(state.assets);
+    renderMapAssets();
     renderMapTickets();
   }
   renderLiveMap();
@@ -890,7 +934,7 @@ async function returnOriginDialog(dialog, message, type = 'success') {
 
 function updateAssetPoleCount() {
   const street = $('#asset-type').value === 'poste';
-  $('#asset-name-label').textContent = street ? 'Nome da rua' : 'Nome ou referência';
+  $('#asset-name-label').textContent = street ? 'Nome da rua ou estrada' : 'Nome ou referência';
   $('#asset-name').placeholder = street ? 'Ex.: Rua General Canabarro' : 'Ex.: Escola municipal';
   $('#asset-pole-count').disabled = !street;
   $('#asset-pole-count-field').classList.toggle('hidden', !street);
@@ -951,11 +995,6 @@ function openTicketModal(trigger) {
   }
   ticketPoint = null;
   showTicketPosition();
-
-  const techSel = $('#ticket-tech');
-  techSel.innerHTML =
-    '<option value="">Sem técnico definido</option>' +
-    state.techs.map((t) => `<option value="${esc(t.id)}" data-name="${esc(t.name)}">${esc(t.name)}</option>`).join('');
 
   $('#ticket-reported-type').value = 'populacao';
   $('#ticket-reported-name').value = '';
@@ -1147,10 +1186,12 @@ function collectResolveMaterials() {
 }
 
 window.openResolveModal = (id, cid, trigger) => {
+  const ticket = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
+  if (state.user?.role !== 'tecnico' || ticket?.status !== 'em_andamento'
+    || Number(ticket.assigned_to) !== Number(state.user.id)) return;
   $('#resolve-ticket-id').value = id || '';
   $('#resolve-ticket-cid').value = cid || '';
-  const ticket = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
-  $('#resolve-ticket-number').textContent = ticket ? ticketNumberLabel(ticket) : '';
+  $('#resolve-ticket-number').textContent = ticketNumberLabel(ticket);
   $('#resolve-notes').value = '';
   $('#resolve-quantity-announcement').textContent = '';
   $('#resolve-materials-extra').value = '';
@@ -1295,7 +1336,7 @@ window.startTicket = async (id, cid) => {
 async function startTicketInner(id, cid) {
   const token = state.token;
   const target = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
-  if (!target) return;
+  if (!target || state.user?.role !== 'tecnico' || target.status !== 'aberto') return;
   const payload = { id: id || undefined, client_id: cid || undefined, status: 'em_andamento' };
 
   if (navigator.onLine && id) {
@@ -1321,7 +1362,7 @@ async function startTicketInner(id, cid) {
 
   OfflineSync.enqueue('ticket', payload);
   Object.assign(target, payload, { started_at: target.started_at || new Date().toISOString() });
-  if (state.user?.role === 'tecnico') Object.assign(target, { assigned_to: state.user.id, assigned_name: state.user.name });
+  Object.assign(target, { assigned_to: state.user.id, assigned_name: state.user.name });
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   renderAll();
   showToast('Atendimento iniciado neste aparelho. Aguarda sincronização.', 'warning');
@@ -1632,7 +1673,7 @@ async function showMap({ requested = false } = {}) {
   if (await LiveMap.init(({ lat, lng }) => { if (isManager()) openAssetModal(lat, lng); }, requested || !limitedData)) {
     if (!$('#tab-mapa').classList.contains('active')) return;
     LiveMap.resize();
-    LiveMap.renderAssets(state.assets);
+    renderMapAssets();
     renderMapTickets();
     renderLiveMap();
   }
@@ -1641,8 +1682,35 @@ async function showMap({ requested = false } = {}) {
 $('#map-load').addEventListener('click', () => showMap({ requested: true }));
 $('#map-device-location').addEventListener('click', () => locateMap({ manual: true }));
 $('#map-view').addEventListener('change', () => {
+  if (!mapRoadViews.has($('#map-view').value)) {
+    mapRoadQuery = '';
+    $('#map-road-query').value = '';
+  }
+  renderMapAssets();
   renderMapTickets();
   renderLiveMap();
+});
+$('#map-road-search').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const query = $('#map-road-query').value.trim();
+  mapRoadQuery = query;
+  if (!mapRoadViews.has($('#map-view').value)) $('#map-view').value = 'roads';
+  const view = $('#map-view').value;
+  renderMapTickets();
+  renderLiveMap();
+  const rows = renderMapAssets();
+  if (query && rows.length) {
+    await showMap({ requested: true });
+    if ($('#tab-mapa').classList.contains('active') && mapRoadQuery === query && $('#map-view').value === view) {
+      LiveMap.fitAssets(renderMapAssets());
+    }
+  }
+});
+$('#map-road-add').addEventListener('click', (event) => {
+  if (!isManager()) return;
+  openAssetModal(undefined, undefined, null, event.currentTarget);
+  $('#asset-name').value = mapRoadQuery;
+  $('#asset-address').value = mapRoadQuery;
 });
 $('#map-ticket-close').addEventListener('click', () => {
   const key = mapTicketKey;
@@ -1771,6 +1839,10 @@ async function selectPanel(button, animate = true) {
 window.locateMappedAsset = async (id) => {
   await selectPanel($('#aba-mapa'));
   if ($('#tab-mapa').classList.contains('active')) {
+    if (mapRoadViews.has($('#map-view').value)) {
+      $('#map-view').value = 'assets';
+      $('#map-view').dispatchEvent(new Event('change'));
+    }
     await showMap({ requested: true });
     if ($('#tab-mapa').classList.contains('active')) LiveMap.focusAsset(id);
   }
@@ -2086,7 +2158,6 @@ $('#ticket-photo').addEventListener('change', async (e) => {
 $('#form-ticket').addEventListener('submit', guardSubmit('form-ticket', 'button[type="submit"]', async (e) => {
   const dialog = originDialog;
   const assetOpt = $('#ticket-asset').selectedOptions[0];
-  const techOpt = $('#ticket-tech').selectedOptions[0];
   const neighborhood = $('#ticket-neighborhood').value.trim();
   const street = $('#ticket-street').value.trim();
   const addrDetail = $('#ticket-address').value.trim();
@@ -2102,8 +2173,6 @@ $('#form-ticket').addEventListener('submit', guardSubmit('form-ticket', 'button[
     address: fullAddress,
     description: $('#ticket-desc').value.trim(),
     priority: $('#ticket-priority').value,
-    assigned_to: techOpt && techOpt.value ? Number(techOpt.value) : null,
-    assigned_name: techOpt && techOpt.value ? techOpt.dataset.name : '',
     reported_by_type: $('#ticket-reported-type').value,
     reported_by_name: $('#ticket-reported-name').value.trim(),
     photo_before: state.compressedPhotoBefore || ''
@@ -2150,8 +2219,15 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
   const dialog = originDialog;
   const id = $('#resolve-ticket-id').value;
   const cid = $('#resolve-ticket-cid').value;
+  const ticket = state.tickets.find((t) => (id && t.id === Number(id)) || (cid && t.client_id === cid));
+  if (state.user?.role !== 'tecnico' || ticket?.status !== 'em_andamento'
+    || Number(ticket.assigned_to) !== Number(state.user.id)) {
+    $('#resolve-error').textContent = 'Este chamado não está mais em atendimento pela sua conta.';
+    $('#resolve-error').classList.remove('hidden');
+    return;
+  }
   const { materials_used, materials_detail } = collectResolveMaterials();
-  const gps = state.user?.role === 'tecnico' ? await getGPS() : null;
+  const gps = await getGPS();
   if (originDialog !== dialog) return;
 
   const payload = {
@@ -2364,8 +2440,8 @@ window.addEventListener('storage', (event) => {
   if (event.key === 'smoti_token' && !event.newValue && state.token) logout();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) disconnectRealtime();
-  else if (!sseSource) connectRealtime();
+  if (!document.hidden && !state.liveConnected) connectRealtime();
+  updateTracking();
   renderLiveMap();
 });
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smoti-quarai-v7';
+const CACHE_NAME = 'smoti-quarai-v8';
 const APP_SHELL = [
   '/index.html',
   '/styles.css',

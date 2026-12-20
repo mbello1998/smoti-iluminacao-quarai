@@ -24,15 +24,18 @@ class Stream extends EventEmitter {
   }
 }
 
-test('presença deduplica abas e restringe a localização à gestão e ao técnico', (t) => {
+test('presença de contas conectadas chega a todos os perfis; localização segue restrita', (t) => {
   const manager = new Stream({ id: 1, name: 'Gestão', role: 'chefe' });
+  const deputy = new Stream({ id: 2, name: 'Adjunto', role: 'adjunto' });
   const technician = { id: 3, name: 'Carlos', role: 'tecnico' };
   const firstTab = new Stream(technician);
   const secondTab = new Stream(technician);
   const peer = new Stream({ id: 4, name: 'João', role: 'tecnico' });
-  t.after(() => [firstTab, secondTab, peer, manager].forEach((stream) => stream.end()));
+  t.after(() => [firstTab, secondTab, peer, manager, deputy].forEach((stream) => stream.end()));
 
-  assert.deepEqual(manager.team.online.map(({ id }) => id), [3, 4]);
+  assert.deepEqual(manager.team.online.map(({ id }) => id), [1, 2, 3, 4]);
+  assert.deepEqual(deputy.team.online.map(({ id }) => id), [1, 2, 3, 4]);
+  assert.deepEqual(peer.team.online.map(({ id }) => id), [1, 2, 3, 4]);
   assert.equal(liveTeam.setPosition(technician, { ticketId: 8, lat: -30, lng: -56, accuracy: 10 }), true);
   assert.equal(manager.team.positions[0].ticketId, 8);
   assert.equal(firstTab.team.positions[0].ticketId, 8);
@@ -46,6 +49,9 @@ test('presença deduplica abas e restringe a localização à gestão e ao técn
   liveTeam.updateTechnician({ id: 3, active: true, name: 'Carlos Silva' });
   assert.equal(manager.team.online.find(({ id }) => id === 3).name, 'Carlos Silva');
   secondTab.end();
-  assert.deepEqual(manager.team.online.map(({ id }) => id), [4]);
+  assert.deepEqual(manager.team.online.map(({ id }) => id), [1, 2, 4]);
+  assert.deepEqual(peer.team.online.map(({ id }) => id), [1, 2, 4]);
   assert.equal(liveTeam.setPosition(technician, { ticketId: 8, lat: -30, lng: -56, accuracy: 10 }), false);
+  deputy.end();
+  assert.deepEqual(peer.team.online.map(({ id }) => id), [1, 4]);
 });

@@ -3,7 +3,6 @@ window.LiveMap = (() => {
   const assetMarkers = new Map();
   const ticketMarkers = new Map();
   const technicianMarkers = new Map();
-  const palette = { poste: '#f5a623', predio_prefeitura: '#45c7c0', casa_populacao: '#a78bfa' };
   const types = { poste: 'Poste', predio_prefeitura: 'Prédio da Prefeitura', casa_populacao: 'Casa popular' };
   let map;
   let assetLayer;
@@ -191,33 +190,50 @@ window.LiveMap = (() => {
     return content;
   }
 
-  function renderAssets(assets) {
-    const signature = JSON.stringify(assets.map((asset) => [asset.id, asset.lat, asset.lng, asset.type, asset.status, asset.address, asset.code, asset.name, asset.neighborhood, asset.notes, asset.pole_count, asset.updated_at]));
-    if (signature === assetSignature) return;
+  function googleSearch(query) {
+    return `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query })}`;
+  }
+
+  function renderAssets(assets, visible) {
     mappedStreets = assets.filter((asset) => asset.address?.trim() && validPoint(asset.lat, asset.lng));
     if (!assetLayer) return;
+    const signature = JSON.stringify(visible);
+    if (signature === assetSignature) return;
     assetSignature = signature;
     assetLayer.clearLayers();
     assetMarkers.clear();
-    for (const { asset, ids } of groupAssets(assets)) {
-      if (!validPoint(asset.lat, asset.lng)) continue;
+    for (const { asset, ids } of visible) {
       const reference = isStreetReference(asset);
       const marker = L.circleMarker([asset.lat, asset.lng], {
-        radius: reference ? 5 : 7,
-        className: reference ? 'map-street-reference' : '',
-        fillColor: palette[asset.type] || palette.poste,
-        color: asset.status === 'defeito' ? '#f2555f' : '#0a0f1c',
-        weight: 2,
-        fillOpacity: 0.92,
+        radius: reference ? 7 : 8,
+        className: `map-asset-marker map-asset-${reference ? 'reference' : asset.type}${asset.status === 'defeito' ? ' map-asset-defective' : ''}`,
         bubblingMouseEvents: false
       });
-      marker.bindPopup(popup([asset.code, asset.name].filter(Boolean).join(' · '), [
-        reference ? 'Rua de referência · postes a conferir' : asset.type === 'poste' ? `${asset.pole_count} postes cadastrados na rua` : types[asset.type],
-        asset.address, asset.neighborhood, asset.location_verified_at ? 'Local confirmado em atendimento' : '', reference ? '' : asset.notes
-      ]));
+      marker.bindPopup(() => {
+        const details = popup([asset.code, asset.name].filter(Boolean).join(' · '), [
+          reference ? 'Via a vistoriar · postes a conferir' : asset.type === 'poste' ? `${asset.pole_count} ${asset.pole_count === 1 ? 'poste contado' : 'postes contados'}` : types[asset.type],
+          asset.address, asset.neighborhood, asset.location_verified_at ? 'Local confirmado em atendimento' : '', reference ? '' : asset.notes
+        ]);
+        const link = document.createElement('a');
+        link.className = 'btn btn-ghost btn-sm map-asset-google';
+        link.textContent = 'Local no Google Maps';
+        link.href = googleSearch(`${asset.lat},${asset.lng}`);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        details.append(link);
+        return details;
+      });
       marker.addTo(assetLayer);
       for (const id of ids.filter(Boolean)) assetMarkers.set(Number(id), marker);
     }
+  }
+
+  function fitAssets(rows) {
+    if (!map || !rows.length) return;
+    map.fitBounds(rows.map(({ asset }) => [asset.lat, asset.lng]), {
+      padding: [28, 28], maxZoom: 16, animate: false
+    });
+    if (rows.length === 1) assetMarkers.get(Number(rows[0].asset.id))?.openPopup();
   }
 
   function nearbyStreet(position) {
@@ -380,7 +396,7 @@ window.LiveMap = (() => {
     status.classList.toggle('is-live', connected);
     count.textContent = connected ? String(sorted.length) : '–';
     message.textContent = {
-      live: 'Nenhum técnico online agora.',
+      live: 'Nenhuma pessoa online agora.',
       offline: 'Conecte-se à internet para atualizar presença e GPS.',
       retrying: 'O servidor perdeu a conexão com esta tela. Tentando novamente.',
       connecting: 'Aguardando conexão para mostrar a equipe.'
@@ -418,6 +434,8 @@ window.LiveMap = (() => {
     center,
     init,
     renderAssets,
+    fitAssets,
+    googleSearch,
     renderTickets,
     renderTeam,
     validPoint,

@@ -507,7 +507,8 @@ function canAdjustStreet(position, asset) {
 }
 
 async function applyTicketUpdate(existing, data, assetId, now, user, client) {
-  const status = data.status || existing.status;
+  const status = ticketUpdateStatus(existing, data, user);
+  if (data.status === 'concluido' && existing.status === 'concluido') return existing;
   const startedAt = status === 'em_andamento' && !existing.started_at ? now : existing.started_at;
   const completedAt = status === 'concluido' && !existing.completed_at ? now : existing.completed_at;
   const justCompleted = status === 'concluido' && existing.status !== 'concluido';
@@ -521,29 +522,25 @@ async function applyTicketUpdate(existing, data, assetId, now, user, client) {
       description = COALESCE($3, description),
       priority = COALESCE($4, priority),
       status = $5,
-      assigned_to = COALESCE($6, assigned_to),
-      assigned_name = COALESCE($7, assigned_name),
-      started_at = $8,
-      completed_at = $9,
-      resolution_notes = COALESCE($10, resolution_notes),
-      materials_used = COALESCE($11, materials_used),
-      photo_before = COALESCE($12, photo_before),
-      photo_after = COALESCE($13, photo_after),
-      reported_by_type = COALESCE($14, reported_by_type),
-      reported_by_name = COALESCE($15, reported_by_name),
-      materials_detail = COALESCE($16, materials_detail),
-      lat = COALESCE($17, lat),
-      lng = COALESCE($18, lng),
-      repair_verified_at = COALESCE($20, repair_verified_at)
-     WHERE id = $19 RETURNING *`,
+      started_at = $6,
+      completed_at = $7,
+      resolution_notes = COALESCE($8, resolution_notes),
+      materials_used = COALESCE($9, materials_used),
+      photo_before = COALESCE($10, photo_before),
+      photo_after = COALESCE($11, photo_after),
+      reported_by_type = COALESCE($12, reported_by_type),
+      reported_by_name = COALESCE($13, reported_by_name),
+      materials_detail = COALESCE($14, materials_detail),
+      lat = COALESCE($15, lat),
+      lng = COALESCE($16, lng),
+      repair_verified_at = COALESCE($18, repair_verified_at)
+     WHERE id = $17 RETURNING *`,
     [
       data.title ?? null,
       data.address ?? null,
       data.description ?? null,
       data.priority ?? null,
       status,
-      data.assigned_to ?? null,
-      data.assigned_name ?? null,
       startedAt,
       completedAt,
       data.resolution_notes ?? null,
@@ -584,7 +581,7 @@ async function updatePostgresTicket(data, assetId, now, user) {
       ? await client.query('SELECT * FROM tickets WHERE id = $1 FOR UPDATE', [data.id])
       : await client.query('SELECT * FROM tickets WHERE client_id = $1 FOR UPDATE', [data.client_id]);
     const existing = rows[0];
-    if (!existing) throw new Error('Chamado não encontrado');
+    if (!existing) throw ticketConflict('O chamado não está disponível para esta operação.');
     const updated = await applyTicketUpdate(existing, data, assetId || existing.asset_id, now, user, client);
     await client.query('COMMIT');
     return updated;
@@ -597,6 +594,7 @@ async function updatePostgresTicket(data, assetId, now, user) {
 }
 
 async function acceptTicket({ id, client_id }, user) {
+  if (user.role !== 'tecnico') return null;
   const now = new Date().toISOString();
   if (USE_PG) {
     const match = '(id = $1 OR ($1 IS NULL AND client_id = $2))';
@@ -632,18 +630,20 @@ async function hasActiveTicket(ticketId, technicianId) {
   return loadLocalDb().tickets.some((ticket) => ticket.id === ticketId && ticket.assigned_to === technicianId && ticket.status === 'em_andamento');
 }
 
-async function canFinishTicket({ id, client_id }, technicianId) {
-  if (USE_PG) {
-    const { rowCount } = await pool.query(
-      `SELECT 1 FROM tickets WHERE (id = $1 OR ($1 IS NULL AND client_id = $2))
-       AND status IN ('em_andamento', 'concluido') AND (assigned_to IS NULL OR assigned_to = $3)`,
-      [id ?? null, client_id ?? null, technicianId]
-    );
-    return rowCount > 0;
+function ticketConflict(message) {
+  return Object.assign(new Error(message), { status: 409 });
+}
+
+function ticketUpdateStatus(existing, data, user) {
+  if (data.status === 'concluido') {
+    if (user.role !== 'tecnico' || Number(existing.assigned_to) !== Number(user.id)
+      || !['em_andamento', 'concluido'].includes(existing.status)) {
+      throw ticketConflict('Somente o técnico que assumiu o chamado pode concluí-lo.');
+    }
+    return 'concluido';
   }
-  const ticket = loadLocalDb().tickets.find((item) => id ? item.id === Number(id) : client_id && item.client_id === client_id);
-  return Boolean(ticket && ['em_andamento', 'concluido'].includes(ticket.status) &&
-    (ticket.assigned_to == null || ticket.assigned_to === technicianId));
+  if (data.status && data.status !== existing.status) throw ticketConflict('O chamado já mudou de situação.');
+  return existing.status;
 }
 
 async function upsertTicket(data, user) {
@@ -658,7 +658,7 @@ async function upsertTicket(data, user) {
     // Caminho 1: atualização de uma linha já conhecida pelo id numérico (ex: técnico
     // concluindo o chamado). A linha já existe com certeza, não há criação envolvida
     // e portanto não há risco de duplicidade aqui.
-    if (data.id) {
+    if (data.id || user.role === 'tecnico' || (data.status && data.status !== 'aberto')) {
       return updatePostgresTicket(data, assetId, now, user);
     }
 
@@ -681,9 +681,9 @@ async function upsertTicket(data, user) {
           data.address || '',
           data.description || '',
           data.priority || 'media',
-          data.status || 'aberto',
-          data.assigned_to || null,
-          data.assigned_name || '',
+          'aberto',
+          null,
+          '',
           user.id,
           data.photo_before || '',
           data.reported_by_type || 'populacao',
@@ -720,7 +720,8 @@ async function upsertTicket(data, user) {
 
   if (item) {
     if (!asset && item.asset_id) asset = db.assets.find((a) => a.id === item.asset_id);
-    const nextStatus = data.status || item.status;
+    const nextStatus = ticketUpdateStatus(item, data, user);
+    if (data.status === 'concluido' && item.status === 'concluido') return item;
     const justCompleted = nextStatus === 'concluido' && item.status !== 'concluido';
     const repair = validatedRepairPosition(item, data, asset, user);
     if (nextStatus === 'em_andamento' && !item.started_at) item.started_at = now;
@@ -731,8 +732,6 @@ async function upsertTicket(data, user) {
       description: data.description ?? item.description,
       priority: data.priority ?? item.priority,
       status: nextStatus,
-      assigned_to: data.assigned_to !== undefined ? data.assigned_to : item.assigned_to,
-      assigned_name: data.assigned_name !== undefined ? data.assigned_name : item.assigned_name,
       resolution_notes: data.resolution_notes ?? item.resolution_notes,
       materials_used: data.materials_used ?? item.materials_used,
       materials_detail: data.materials_detail ?? item.materials_detail,
@@ -757,6 +756,9 @@ async function upsertTicket(data, user) {
     const stockWarnings = justCompleted ? await decrementStockForDetail(data.materials_detail ?? item.materials_detail) : [];
     return { ...item, stock_warnings: stockWarnings };
   } else {
+    if (data.id || user.role === 'tecnico' || (data.status && data.status !== 'aberto')) {
+      throw ticketConflict('O chamado não está disponível para esta operação.');
+    }
     item = {
       id: db.seq.tickets++,
       client_id: data.client_id || null,
@@ -766,9 +768,9 @@ async function upsertTicket(data, user) {
       address: data.address || '',
       description: data.description || '',
       priority: data.priority || 'media',
-      status: data.status || 'aberto',
-      assigned_to: data.assigned_to || null,
-      assigned_name: data.assigned_name || '',
+      status: 'aberto',
+      assigned_to: null,
+      assigned_name: '',
       created_by: user.id,
       created_at: now,
       started_at: null,
@@ -990,6 +992,7 @@ async function updateExpansion(id, data) {
 // do histórico completo de todas as recusas, isso vira uma tabela própria depois.
 async function rejectTicket(id, { reason_type, reason_text }, user) {
   const now = new Date().toISOString();
+  const manager = user.role === 'chefe' || user.role === 'adjunto';
   if (USE_PG) {
     const { rows } = await pool.query(
       `UPDATE tickets SET
@@ -1001,15 +1004,18 @@ async function rejectTicket(id, { reason_type, reason_text }, user) {
         rejected_reason = $2,
         rejected_by = $3,
         rejected_at = $4
-       WHERE id = $5 RETURNING *`,
-      [reason_type || 'outro', reason_text || '', user.id, now, id]
+       WHERE id = $5 AND status <> 'concluido' AND ($6 OR status = 'aberto' OR assigned_to = $3) RETURNING *`,
+      [reason_type || 'outro', reason_text || '', user.id, now, id, manager]
     );
-    if (!rows[0]) throw new Error('Chamado não encontrado');
+    if (!rows[0]) throw ticketConflict('O chamado não está disponível para recusa.');
     return rows[0];
   }
   const db = loadLocalDb();
   const item = db.tickets.find((t) => t.id === Number(id));
-  if (!item) throw new Error('Chamado não encontrado');
+  if (!item || item.status === 'concluido'
+    || (!manager && item.status !== 'aberto' && Number(item.assigned_to) !== Number(user.id))) {
+    throw ticketConflict('O chamado não está disponível para recusa.');
+  }
   Object.assign(item, {
     status: 'aberto',
     assigned_to: null,
@@ -1079,7 +1085,6 @@ module.exports = {
   findActiveUserById,
   acceptTicket,
   hasActiveTicket,
-  canFinishTicket,
   listAssets,
   upsertAsset,
   listTickets,

@@ -19,6 +19,8 @@
   --placeholder: #5b6684;
   --map-house: #a78bfa;
   --map-repair: #ffd24a;
+  --map-counted: #76bcff;
+  --map-survey: #fff;
   --municipal-emblem-bg: #fff;
   --divider-overlay: rgba(255, 255, 255, 0.05);
   --lightbox-scrim: rgba(2, 4, 10, 0.92);
@@ -98,6 +100,7 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 .field-block { display: flex; flex-direction: column; gap: 6px; }
 .field-label { font-size: 0.84rem; color: var(--muted); }
 .photo-drop {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -115,17 +118,15 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
 .photo-drop.has-file { border-style: solid; border-color: var(--success); color: var(--success); background: var(--success-soft); }
 .photo-drop input[type="file"] {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
   border: 0;
+  opacity: 0;
+  cursor: pointer;
 }
-.photo-drop:has(#resolve-photo) { position: relative; }
-.photo-drop #resolve-photo { inset: 0; width: 100%; height: 100%; margin: 0; clip: auto; opacity: 0; cursor: pointer; }
 
 /* TOASTS — substituem o alert() nativo do navegador */
 .toast-container {
@@ -464,10 +465,10 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
-.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.82rem; color: var(--muted); }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.875rem; color: var(--text); line-height: 1.45; }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-.dot-poste { background: var(--primary); }
+.dot-poste { background: var(--map-counted); }
 .dot-predio { background: var(--accent); }
 .dot-casa { background: var(--map-house); }
 .dot-tech { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
@@ -504,8 +505,47 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .live-map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 290px); gap: 12px; align-items: start; }
 .map-canvas, .map-sidebar { display: grid; gap: 12px; min-width: 0; }
 .map-toolbar { margin-bottom: 0; }
-.map-view-filter { max-width: 24rem; margin-bottom: 12px; }
-.map-view-filter select { min-height: 44px; }
+.map-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+  max-width: 48rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.map-filters label { color: var(--text); font-weight: 600; }
+.map-filters :is(input, select) {
+  min-height: 44px;
+  border-color: var(--muted);
+  color-scheme: dark;
+  font-size: 1rem;
+}
+.map-filters :is(input, select):focus {
+  border-color: var(--primary);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.map-filters input::placeholder { color: var(--muted); }
+.map-search-controls { display: flex; gap: 8px; }
+.map-road-results {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.map-road-results p { margin: 0; flex: 1 0 min(100%, 15rem); line-height: 1.5; }
+.map-road-results a, .map-asset-google { text-decoration: none; }
+.map-box .map-asset-google {
+  display: flex;
+  width: fit-content;
+  min-height: 44px;
+  margin-top: 8px;
+  color: var(--text);
+}
 #map-external-reference { min-height: 44px; text-decoration: none; white-space: normal; }
 .map-ticket {
   display: grid;
@@ -560,11 +600,15 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .dot-ticket-open { background: var(--danger); }
 .dot-ticket-repair { background: var(--map-repair); }
 .dot-ticket-done { background: var(--success); }
-.dot-street-reference { background: var(--muted); }
-.map-box .map-street-reference { fill: var(--muted); stroke: var(--bg); }
+.dot-street-reference { background: var(--map-survey); border: 3px solid var(--muted); }
+.map-box .map-asset-marker { stroke: var(--bg); stroke-width: 2.5; fill: var(--map-counted); fill-opacity: 1; }
+.map-box .map-asset-reference { fill: var(--map-survey); stroke-dasharray: 3 2; }
+.map-box .map-asset-predio_prefeitura { fill: var(--accent); }
+.map-box .map-asset-casa_populacao { fill: var(--map-house); }
+.map-box .map-asset-defective { stroke: var(--danger); }
 .map-box .map-device-radius { fill: var(--accent); fill-opacity: 0.12; stroke: var(--accent); stroke-width: 1.5; }
 .map-box .map-device-dot { fill: var(--accent); stroke: var(--text); stroke-width: 2; }
-.map-box[data-view="assets"] :is(.map-device-radius, .map-device-dot) { display: none; }
+.map-assets-only :is(.map-device-radius, .map-device-dot) { display: none; }
 .map-canvas #map-device-status { margin: 0; }
 .ticket-position {
   display: grid;
@@ -576,7 +620,7 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
   border-radius: var(--radius);
 }
 .ticket-position legend { padding: 0 4px; }
-.ticket-position p { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--text); }
+.ticket-position p { margin: 0; font-size: 1rem; line-height: 1.5; color: var(--text); }
 .ticket-position-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ticket-position-actions .btn { min-height: 44px; white-space: normal; }
 .ticket-picker { display: grid; gap: 8px; min-width: 0; }

@@ -42,24 +42,42 @@ test('apenas um técnico assume o chamado e o ponto acompanha a conclusão', asy
     else delete process.env.SMOTI_BOOTSTRAP_PASSWORD;
   }
   const carlos = { id: 3, name: 'Carlos', role: 'tecnico' };
-  const joao = { id: 4, name: 'João' };
+  const joao = { id: 4, name: 'João', role: 'tecnico' };
+  const manager = { id: 1, role: 'chefe' };
+  await assert.rejects(db.upsertTicket({ id: 8, status: 'concluido' }, carlos), { status: 409 });
+  assert.equal(await db.acceptTicket({ id: 8 }, manager), null);
   const [accepted, conflict] = await Promise.all([db.acceptTicket({ id: 8 }, carlos), db.acceptTicket({ id: 8 }, joao)]);
   assert.equal(accepted.assigned_to, carlos.id);
+  assert.equal(accepted.assigned_name, carlos.name);
   assert.equal(conflict, null);
   assert.equal((await db.acceptTicket({ id: 8 }, carlos)).started_at, accepted.started_at);
   assert.equal(await db.hasActiveTicket(8, carlos.id), true);
-  assert.equal(await db.canFinishTicket({ id: 8 }, carlos.id), true);
-  assert.equal(await db.canFinishTicket({ id: 8 }, joao.id), false);
+  await assert.rejects(db.upsertTicket({ id: 8, status: 'concluido' }, joao), { status: 409 });
+  await assert.rejects(db.upsertTicket({ id: 8, status: 'concluido' }, manager), { status: 409 });
   assert.equal((await db.listAssets())[0].status, 'manutencao');
 
   const far = { lat: -30.395, lng: -56.46, accuracy: 8 };
-  const completedFar = await db.upsertTicket({ id: 8, status: 'concluido', repair_position: far }, carlos);
+  const completedFar = await db.upsertTicket(
+    { id: 8, status: 'concluido', assigned_to: joao.id, assigned_name: joao.name, repair_position: far },
+    carlos
+  );
+  assert.equal(completedFar.assigned_to, carlos.id);
+  assert.equal(completedFar.assigned_name, carlos.name);
+  await assert.rejects(db.rejectTicket(8, { reason_type: 'outro' }, manager), { status: 409 });
+  const edited = await db.editTicketFields(8, { title: 'Título corrigido', assigned_name: joao.name }, manager);
+  assert.equal(edited.title, 'Título corrigido');
+  assert.equal(edited.assigned_name, carlos.name);
   assert.equal(await db.hasActiveTicket(8, carlos.id), false);
   assert.equal(completedFar.repair_verified_at, undefined);
   assert.equal((await db.listAssets())[0].status, 'ativo');
   assert.equal((await db.listAssets())[0].lat, -30.387);
 
-  const next = await db.upsertTicket({ title: 'Rua com retorno', asset_id: 1, client_id: 'retorno' }, { id: 1, role: 'chefe' });
+  const next = await db.upsertTicket(
+    { title: 'Rua com retorno', asset_id: 1, client_id: 'retorno', assigned_to: joao.id, assigned_name: joao.name },
+    manager
+  );
+  assert.equal(next.assigned_to, null);
+  assert.equal(next.assigned_name, '');
   await db.acceptTicket({ id: next.id }, carlos);
   const nearby = { lat: -30.3871, lng: -56.4511, accuracy: 8 };
   const complete = await db.upsertTicket({ id: next.id, status: 'concluido', repair_position: nearby }, carlos);

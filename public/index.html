@@ -94,17 +94,34 @@
     <main class="main-content">
       <!-- TAB: MAPA -->
       <section id="tab-mapa" class="tab-panel active" role="tabpanel" aria-labelledby="aba-mapa">
-        <div class="map-view-filter field-block">
-          <label for="map-view">Exibir no mapa</label>
-          <select id="map-view" aria-controls="map">
-            <option value="active">Pendentes e em conserto</option>
-            <option value="aberto">Só pendentes</option>
-            <option value="em_andamento">Só em conserto</option>
-            <option value="concluido">Só concluídos</option>
-            <option value="rework">Só retrabalho</option>
-            <option value="all">Todos os chamados</option>
-            <option value="assets">Só mapeamento</option>
-          </select>
+        <div class="map-filters">
+          <div class="field-block">
+            <label for="map-view">Exibir no mapa</label>
+            <select id="map-view" aria-controls="map">
+              <option value="active">Pendentes e em conserto</option>
+              <option value="aberto">Só pendentes</option>
+              <option value="em_andamento">Só em conserto</option>
+              <option value="concluido">Só concluídos</option>
+              <option value="rework">Só retrabalho</option>
+              <option value="all">Todos os chamados</option>
+              <option value="assets">Só mapeamento</option>
+              <option value="roads">Todas as ruas e estradas</option>
+              <option value="counted">Vias com postes contados</option>
+              <option value="survey">Vias a vistoriar</option>
+            </select>
+          </div>
+          <form id="map-road-search" class="field-block">
+            <label for="map-road-query">Rua, estrada ou localidade</label>
+            <div class="map-search-controls">
+              <input type="search" id="map-road-query" placeholder="Ex.: BR-377" maxlength="200" aria-controls="map" />
+              <button type="submit" class="btn btn-primary">Filtrar</button>
+            </div>
+          </form>
+          <div class="map-road-results hidden" id="map-road-results">
+            <p id="map-road-status" role="status"></p>
+            <a class="btn btn-ghost" id="map-road-google" target="_blank" rel="noopener noreferrer">Buscar no Google Maps</a>
+            <button type="button" class="btn btn-ghost hidden" id="map-road-add" data-dialog-origin="mapear-via">Cadastrar via</button>
+          </div>
         </div>
         <div class="live-map-layout">
           <div class="map-canvas">
@@ -117,10 +134,10 @@
             <div class="map-toolbar">
               <div id="map-zoom-controls" class="map-zoom-controls hidden" role="group" aria-label="Zoom do mapa"></div>
               <div class="legend">
-                <span><i class="dot dot-poste"></i> Rua com postes contados</span>
-                <span><i class="dot dot-predio"></i> Prédio Pref.</span>
-                <span><i class="dot dot-casa"></i> Casa Pop.</span>
-                <span><i class="dot dot-street-reference"></i> Rua de referência</span>
+                <span data-map-asset-legend="counted"><i class="dot dot-poste"></i> Postes contados</span>
+                <span data-map-asset-legend="other"><i class="dot dot-predio"></i> Prédio Pref.</span>
+                <span data-map-asset-legend="other"><i class="dot dot-casa"></i> Casa Pop.</span>
+                <span data-map-asset-legend="survey"><i class="dot dot-street-reference"></i> Via a vistoriar</span>
                 <span id="map-gps-legend"><i class="dot dot-tech"></i> Atendimento com GPS</span>
                 <span data-ticket-legend="aberto"><i class="dot dot-ticket dot-ticket-open"></i> Pendente</span>
                 <span data-ticket-legend="em_andamento"><i class="dot dot-ticket dot-ticket-repair"></i> Em conserto</span>
@@ -146,7 +163,7 @@
             </section>
             <aside class="map-team" aria-labelledby="map-team-title">
               <div class="map-team-heading">
-                <h2 id="map-team-title">Técnicos online <span id="map-live-count">–</span></h2>
+                <h2 id="map-team-title">Equipe online <span id="map-live-count">–</span></h2>
                 <span id="map-live-status" class="map-live-status" role="status">Conectando…</span>
               </div>
               <p id="map-live-message">Aguardando conexão para mostrar a equipe.</p>
@@ -320,17 +337,17 @@
           <input type="text" id="asset-name" placeholder="Ex.: Rua General Canabarro" required />
         </label>
         <label id="asset-pole-count-field">
-          <span>Quantidade de postes na rua</span>
+          <span>Quantidade de postes na via</span>
           <input type="number" id="asset-pole-count" min="0" max="2147483647" step="1" inputmode="numeric" placeholder="Deixe em branco se falta conferir" />
         </label>
         <div class="row-2">
           <label>
             <span>Endereço</span>
-            <input type="text" id="asset-address" list="streets-datalist" placeholder="Rua / Av." autocomplete="off" />
+            <input type="text" id="asset-address" list="streets-datalist" placeholder="Rua, avenida ou estrada" autocomplete="off" />
           </label>
           <label>
-            <span>Bairro</span>
-            <input type="text" id="asset-neighborhood" placeholder="Centro, Promorar..." />
+            <span>Bairro ou localidade</span>
+            <input type="text" id="asset-neighborhood" placeholder="Ex.: Centro ou zona rural" />
           </label>
         </div>
         <div class="row-2">
@@ -414,21 +431,15 @@
             </div>
           </div>
         </fieldset>
-        <div class="row-2">
-          <label>
-            <span>Prioridade</span>
-            <select id="ticket-priority">
-              <option value="baixa">Baixa</option>
-              <option value="media" selected>Média</option>
-              <option value="alta">Alta</option>
-              <option value="urgente">Urgente</option>
-            </select>
-          </label>
-          <label>
-            <span>Técnico Responsável</span>
-            <select id="ticket-tech"></select>
-          </label>
-        </div>
+        <label>
+          <span>Prioridade</span>
+          <select id="ticket-priority">
+            <option value="baixa">Baixa</option>
+            <option value="media" selected>Média</option>
+            <option value="alta">Alta</option>
+            <option value="urgente">Urgente</option>
+          </select>
+        </label>
         <div class="field-block writing-field">
           <label for="ticket-desc">Descrição</label>
           <textarea id="ticket-desc" rows="2" placeholder="Detalhes do serviço..." lang="pt-BR" spellcheck="true"></textarea>
