@@ -109,6 +109,19 @@ function isManager() {
   return state.user && (state.user.role === 'chefe' || state.user.role === 'adjunto');
 }
 
+function canHandleTickets() {
+  return ['tecnico', 'chefe'].includes(state.user?.role);
+}
+
+function canCompleteTicket(ticket) {
+  return canHandleTickets() && ticket?.status === 'em_andamento'
+    && Number(ticket.assigned_to) === Number(state.user.id);
+}
+
+function ticketWorker(ticket) {
+  return (ticket.status === 'concluido' && ticket.resolved_name) || ticket.assigned_name || 'Não atribuído';
+}
+
 function roleLabel(role) {
   if (role === 'chefe') return 'Chefe de Setor';
   if (role === 'adjunto') return 'Secretário Adjunto';
@@ -211,7 +224,7 @@ async function refreshData(token) {
     try {
       const sync = await OfflineSync.flush(token);
       if (state.token !== token) return;
-      if (sync.ticketConflicts?.length) showToast('Um chamado da fila já foi assumido ou encerrado. A lista foi atualizada.', 'warning');
+      if (sync.ticketConflicts?.length) showToast('Houve conflito em chamados da fila. Confira a lista atualizada.', 'warning');
       const [assets, tickets, techs, materials] = await Promise.all([
         api('/api/assets'),
         api('/api/tickets'),
@@ -271,6 +284,7 @@ let ticketPoint;
 let reworkByTicket = new Map();
 let mapRoadQuery = '';
 const mapRoadViews = new Set(['roads', 'counted', 'survey']);
+const mapAssetViews = new Set(['overview', 'assets', ...mapRoadViews]);
 
 function normalizeRoadQuery(value) {
   return foldSearchText(value || '').replace(/\b([a-z]{2})[\s-]*(\d{2,3})\b/g, '$1$2')
@@ -279,14 +293,17 @@ function normalizeRoadQuery(value) {
 
 function renderMapAssets() {
   const view = $('#map-view').value;
+  const showAssets = mapAssetViews.has(view);
   const roadsOnly = mapRoadViews.has(view);
   const query = normalizeRoadQuery(mapRoadQuery);
   const terms = query.split(' ');
-  const rows = LiveMap.groupAssets(state.assets).filter(({ asset }) => {
+  const assets = showAssets ? LiveMap.groupAssets(state.assets) : [];
+  const rows = assets.filter(({ asset }) => {
     if (!roadsOnly) return true;
     if (asset.type !== 'poste') return false;
     const reference = LiveMap.isStreetReference(asset);
     if ((view === 'counted' && reference) || (view === 'survey' && !reference)) return false;
+    if (!query) return true;
     const fields = [asset.name, asset.address, asset.neighborhood, asset.code].map(normalizeRoadQuery);
     return terms.every((term) => fields.some((field) => field.includes(term)));
   });
@@ -307,7 +324,8 @@ function renderMapAssets() {
   }
   $$('[data-map-asset-legend]').forEach((label) => {
     const category = label.dataset.mapAssetLegend;
-    label.classList.toggle('hidden', roadsOnly && (category === 'other' || (view !== 'roads' && category !== view)));
+    const visible = showAssets && (!roadsOnly || (category !== 'other' && (view === 'roads' || category === view)));
+    label.classList.toggle('hidden', !visible);
   });
   LiveMap.renderAssets(state.assets, mapped);
   return mapped;
@@ -371,16 +389,16 @@ function ticketMatchesFilter(ticket, filter) {
   return !filter || filter === 'todos' || (filter === 'rework' ? Boolean(reworkLabel(ticket)) : filter === ticket.status);
 }
 
-function mapShowsStatus(status) {
-  const view = $('#map-view').value;
-  return view === 'all' || view === status || (view === 'active' && status !== 'concluido');
+function mapShowsStatus(status, view = $('#map-view').value) {
+  return view === 'all' || view === status
+    || ((view === 'active' || view === 'overview') && (status === 'aberto' || status === 'em_andamento'));
 }
 
 function renderMapTickets() {
   const view = $('#map-view').value;
   const reworkOnly = view === 'rework';
   $('#map').classList.toggle('map-assets-only', mapRoadViews.has(view) || view === 'assets');
-  const visible = state.tickets.filter((item) => reworkOnly ? ticketMatchesFilter(item, 'rework') : mapShowsStatus(item.status));
+  const visible = state.tickets.filter((item) => reworkOnly ? ticketMatchesFilter(item, 'rework') : mapShowsStatus(item.status, view));
   const ticket = visible.find((item) => String(item.id || item.client_id) === mapTicketKey);
   if (!ticket) mapTicketKey = undefined;
   $('#map-ticket').classList.toggle('hidden', !ticket);
@@ -392,7 +410,7 @@ function renderMapTickets() {
     return `<button type="button" class="btn btn-ghost btn-sm" data-map-ticket-key="${esc(key)}" aria-pressed="${key === mapTicketKey}">${esc(item.title)} · ${statusLabel(item.status)}</button>`;
   }).join('') : '';
   $$('[data-ticket-legend]').forEach((label) => {
-    label.classList.toggle('hidden', reworkOnly ? !visible.some((item) => item.status === label.dataset.ticketLegend) : !mapShowsStatus(label.dataset.ticketLegend));
+    label.classList.toggle('hidden', reworkOnly ? !visible.some((item) => item.status === label.dataset.ticketLegend) : !mapShowsStatus(label.dataset.ticketLegend, view));
   });
   if (ticket) {
     const asset = state.assets.find((item) => (ticket.asset_id && String(item.id) === String(ticket.asset_id))
@@ -458,9 +476,8 @@ function renderTickets() {
 
   container.innerHTML = filtered
     .map((t) => {
-      const technician = state.user?.role === 'tecnico';
-      const canStart = technician && t.status === 'aberto';
-      const canFinish = technician && t.status === 'em_andamento' && Number(t.assigned_to) === Number(state.user.id);
+      const canStart = canHandleTickets() && t.status === 'aberto';
+      const canFinish = canCompleteTicket(t);
       const canReject = t.id && t.status !== 'concluido' && (isManager() || canStart || canFinish);
       const key = t.id || t.client_id;
       const awaitingSync = pending.has(String(t.id)) || pending.has(String(t.client_id));
@@ -488,7 +505,7 @@ function renderTickets() {
               <div class="ticket-disclosure-body">
                 ${address && location !== address ? `<p><strong>Local</strong> ${esc(location)}${t.asset_name && t.asset_code ? ` · ${esc(t.asset_code)}` : ''}</p>` : ''}
                 ${t.description ? `<p>${esc(t.description)}</p>` : ''}
-                <p><strong>Técnico</strong> ${esc(t.assigned_name || 'Não atribuído')}</p>
+                <p><strong>${t.status === 'concluido' ? 'Conserto por' : 'Responsável'}</strong> ${esc(ticketWorker(t))}</p>
                 <p><strong>Solicitante</strong> ${reporter}${t.reported_by_name ? ` · ${esc(t.reported_by_name)}` : ''}</p>
                 ${t.resolution_notes ? `<p><strong>Resolução</strong> ${esc(t.resolution_notes)}</p>` : ''}
                 ${t.rejected_reason || t.rejected_type ? `<p class="ticket-rejection"><strong>Recusado antes</strong> ${esc(rejectReasonLabel(t.rejected_type))}${t.rejected_reason ? ` · ${esc(t.rejected_reason)}` : ''}</p>` : ''}
@@ -673,7 +690,7 @@ function renderReport() {
   const cutoff = Date.now() - days * 86_400_000;
   const formatDate = (value) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
   const rows = state.tickets.filter((t) => ticketMatchesFilter(t, status) && (!days || Date.parse(t.created_at) >= cutoff) &&
-    matchesText(query, t.id, t.title, t.assigned_name, t.asset_name, t.asset_code, t.address, t.asset_address, t.materials_used, t.reported_by_name));
+    matchesText(query, t.id, t.title, t.assigned_name, t.resolved_name, t.asset_name, t.asset_code, t.address, t.asset_address, t.materials_used, t.reported_by_name));
   const completed = rows.filter((t) => t.status === 'concluido').length;
   $('#report-count').textContent = `${rows.length} de ${state.tickets.length} chamados · ${completed} ${completed === 1 ? 'concluído' : 'concluídos'}`;
   $('#report-filters-reset').classList.toggle('hidden', !(query || status || days));
@@ -691,7 +708,7 @@ function renderReport() {
       ${t.id ? `<div class="report-actions"><button type="button" class="btn btn-sm btn-edit" data-dialog-origin="chamado-${t.id}" aria-label="Editar chamado #${t.id}" onclick="openReportEditModal(${t.id}, this)">${editIcon} Editar</button></div>` : ''}
       <details class="workspace-details report-details" data-report-record="${esc(key)}"${expanded.has(key) ? ' open' : ''}>
         <summary>Dados e materiais${materials.length ? ` <span class="ticket-material-count">${materials.length}</span>` : ''}</summary>
-        <dl class="report-overview"><div><dt>Técnico</dt><dd>${esc(t.assigned_name || 'Não atribuído')}</dd></div><div><dt>Criado em</dt><dd>${formatDate(t.created_at)}</dd></div><div><dt>Resolvido em</dt><dd>${formatDate(t.completed_at)}</dd></div></dl>
+        <dl class="report-overview"><div><dt>${t.status === 'concluido' ? 'Conserto por' : 'Responsável'}</dt><dd>${esc(ticketWorker(t))}</dd></div><div><dt>Criado em</dt><dd>${formatDate(t.created_at)}</dd></div><div><dt>Resolvido em</dt><dd>${formatDate(t.completed_at)}</dd></div></dl>
         <p><strong>Solicitado por</strong> ${reporter}${t.reported_by_name ? ` · ${esc(t.reported_by_name)}` : ''}</p>
         ${t.asset_name || t.asset_code ? `<p><strong>Ponto mapeado</strong> ${esc([t.asset_code, t.asset_name].filter(Boolean).join(' · '))}</p>` : ''}
         ${t.last_edited_name ? `<p><strong>Última edição</strong> ${esc(t.last_edited_name)} · ${formatDate(t.last_edited_at)}</p>` : ''}
@@ -1187,11 +1204,19 @@ function collectResolveMaterials() {
 
 window.openResolveModal = (id, cid, trigger) => {
   const ticket = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
-  if (state.user?.role !== 'tecnico' || ticket?.status !== 'em_andamento'
-    || Number(ticket.assigned_to) !== Number(state.user.id)) return;
+  if (!canCompleteTicket(ticket)) return;
   $('#resolve-ticket-id').value = id || '';
   $('#resolve-ticket-cid').value = cid || '';
   $('#resolve-ticket-number').textContent = ticketNumberLabel(ticket);
+  const chooser = $('#resolve-executor');
+  const chief = state.user.role === 'chefe';
+  $('#resolve-executor-field').classList.toggle('hidden', !chief);
+  chooser.disabled = !chief;
+  chooser.replaceChildren();
+  if (chief) {
+    chooser.add(new Option(`Eu (${state.user.name})`, String(state.user.id)));
+    for (const technician of state.techs) chooser.add(new Option(technician.name, String(technician.id)));
+  }
   $('#resolve-notes').value = '';
   $('#resolve-quantity-announcement').textContent = '';
   $('#resolve-materials-extra').value = '';
@@ -1336,7 +1361,7 @@ window.startTicket = async (id, cid) => {
 async function startTicketInner(id, cid) {
   const token = state.token;
   const target = state.tickets.find((t) => (id && t.id === id) || (cid && t.client_id === cid));
-  if (!target || state.user?.role !== 'tecnico' || target.status !== 'aberto') return;
+  if (!target || !canHandleTickets() || target.status !== 'aberto') return;
   const payload = { id: id || undefined, client_id: cid || undefined, status: 'em_andamento' };
 
   if (navigator.onLine && id) {
@@ -1348,7 +1373,7 @@ async function startTicketInner(id, cid) {
       renderAll();
       updateTracking();
       await loadData();
-      showToast(`Atendimento iniciado no chamado #${id}.`, 'success');
+      showToast(ticket.status === 'concluido' ? `Chamado #${id} já concluído.` : `Atendimento iniciado no chamado #${id}.`, 'success');
       return;
     } catch (err) {
       if (state.token !== token) return;
@@ -1686,9 +1711,16 @@ $('#map-view').addEventListener('change', () => {
     mapRoadQuery = '';
     $('#map-road-query').value = '';
   }
-  renderMapAssets();
+  const assets = renderMapAssets();
   renderMapTickets();
   renderLiveMap();
+  if (mapRoadQuery) LiveMap.fitAssets(assets);
+});
+$('#map-road-query').addEventListener('input', (event) => {
+  if (mapRoadQuery && !event.currentTarget.value.trim()) {
+    mapRoadQuery = '';
+    renderMapAssets();
+  }
 });
 $('#map-road-search').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1839,7 +1871,7 @@ async function selectPanel(button, animate = true) {
 window.locateMappedAsset = async (id) => {
   await selectPanel($('#aba-mapa'));
   if ($('#tab-mapa').classList.contains('active')) {
-    if (mapRoadViews.has($('#map-view').value)) {
+    if (!['overview', 'assets'].includes($('#map-view').value)) {
       $('#map-view').value = 'assets';
       $('#map-view').dispatchEvent(new Event('change'));
     }
@@ -2220,20 +2252,28 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
   const id = $('#resolve-ticket-id').value;
   const cid = $('#resolve-ticket-cid').value;
   const ticket = state.tickets.find((t) => (id && t.id === Number(id)) || (cid && t.client_id === cid));
-  if (state.user?.role !== 'tecnico' || ticket?.status !== 'em_andamento'
-    || Number(ticket.assigned_to) !== Number(state.user.id)) {
+  if (!canCompleteTicket(ticket)) {
     $('#resolve-error').textContent = 'Este chamado não está mais em atendimento pela sua conta.';
     $('#resolve-error').classList.remove('hidden');
     return;
   }
+  const chief = state.user.role === 'chefe';
+  const executorId = chief ? Number($('#resolve-executor').value) : state.user.id;
+  const executor = executorId === state.user.id ? state.user : state.techs.find((technician) => technician.id === executorId);
+  if (!executor) {
+    $('#resolve-error').textContent = 'Selecione quem realizou o conserto.';
+    $('#resolve-error').classList.remove('hidden');
+    return;
+  }
   const { materials_used, materials_detail } = collectResolveMaterials();
-  const gps = await getGPS();
+  const gps = chief ? null : await getGPS();
   if (originDialog !== dialog) return;
 
   const payload = {
     id: id ? Number(id) : undefined,
     client_id: cid || undefined,
     status: 'concluido',
+    resolved_by: chief ? executor.id : undefined,
     resolution_notes: $('#resolve-notes').value.trim(),
     materials_used,
     materials_detail,
@@ -2265,7 +2305,11 @@ $('#form-resolve').addEventListener('submit', guardSubmit('form-resolve', 'butto
   OfflineSync.enqueue('ticket', payload);
   const target = state.tickets.find((t) => (id && t.id === Number(id)) || (cid && t.client_id === cid));
   if (target) {
-    Object.assign(target, payload, { completed_at: new Date().toISOString() });
+    Object.assign(target, payload, {
+      resolved_by: executor.id,
+      resolved_name: executor.name,
+      completed_at: new Date().toISOString()
+    });
   }
   OfflineSync.saveCache(state.assets, state.tickets, state.techs);
   await returnOriginDialog(dialog, 'Conclusão salva neste aparelho. Aguarda sincronização.', 'warning');

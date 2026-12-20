@@ -254,6 +254,7 @@ function ticketCompletion(body) {
     id: body.id,
     client_id: body.client_id,
     status: 'concluido',
+    resolved_by: body.resolved_by,
     resolution_notes: body.resolution_notes,
     materials_used: body.materials_used,
     materials_detail: body.materials_detail,
@@ -267,9 +268,11 @@ function ticketCompletion(body) {
 app.patch('/api/tickets/:id', authMiddleware, async (req, res) => {
   try {
     const body = { ...req.body, id: Number(req.params.id) };
-    if (req.user.role === 'tecnico') {
+    if (req.user.role === 'tecnico' || ['em_andamento', 'concluido'].includes(body.status)) {
       const account = await db.findActiveUserById(req.user.id);
-      if (account?.role !== 'tecnico') return res.status(403).json({ error: 'Conta de técnico indisponível' });
+      if (!account || account.role !== req.user.role || !['chefe', 'tecnico'].includes(account.role)) {
+        return res.status(403).json({ error: 'Esta conta não pode assumir ou concluir chamados.' });
+      }
       if (body.status === 'em_andamento') {
         const accepted = await db.acceptTicket(body, account);
         if (!accepted) return res.status(409).json({ error: 'Este chamado já saiu da fila' });
@@ -325,42 +328,34 @@ app.post('/api/sync', authMiddleware, async (req, res) => {
   try {
     const { assets = [], tickets = [] } = req.body || {};
     const conflicts = new Set();
-    if (req.user.role === 'chefe' || req.user.role === 'adjunto') {
-      for (const a of assets) {
-        await db.upsertAsset(a, req.user.id);
-      }
-      for (const t of tickets) {
-        try {
-          liveTeam.reconcileTicket(await db.upsertTicket(t, req.user));
-        } catch (err) {
-          if (err.status !== 409) throw err;
-          conflicts.add(t.id || t.client_id);
-        }
-      }
-    } else {
-      const account = await db.findActiveUserById(req.user.id);
-      if (account?.role !== 'tecnico') return res.status(403).json({ error: 'Conta de técnico indisponível' });
-      for (const t of tickets) {
-        const key = t.id || t.client_id;
-        if (conflicts.has(key)) continue;
-        if (t.status === 'em_andamento') {
-          if (!await db.acceptTicket(t, account)) conflicts.add(key);
-          continue;
-        }
-        if (t.status !== 'concluido') {
-          conflicts.add(key);
-          continue;
-        }
-        try {
-          liveTeam.reconcileTicket(await db.upsertTicket(ticketCompletion(t), account));
-        } catch (err) {
-          if (err.status !== 409) throw err;
+    const account = await db.findActiveUserById(req.user.id);
+    if (!account || account.role !== req.user.role) {
+      return res.status(403).json({ error: 'Conta indisponível para sincronização.' });
+    }
+    const manager = account.role === 'chefe' || account.role === 'adjunto';
+    if (manager) {
+      for (const asset of assets) await db.upsertAsset(asset, account.id);
+    }
+    for (const ticket of tickets) {
+      const key = ticket.client_id || ticket.id;
+      if (conflicts.has(key)) continue;
+      try {
+        if (ticket.status === 'em_andamento') {
+          if (!await db.acceptTicket(ticket, account)) conflicts.add(key);
+        } else if (ticket.status === 'concluido') {
+          liveTeam.reconcileTicket(await db.upsertTicket(ticketCompletion(ticket), account));
+        } else if (manager) {
+          liveTeam.reconcileTicket(await db.upsertTicket(ticket, account));
+        } else {
           conflicts.add(key);
         }
+      } catch (err) {
+        if (err.status !== 409) throw err;
+        conflicts.add(key);
       }
     }
     const [freshAssets, freshTickets] = await Promise.all([db.listAssets(), db.listTickets()]);
-    if (assets.length) broadcast('assets', {});
+    if (manager && assets.length) broadcast('assets', {});
     if (tickets.length) broadcast('tickets', {});
     res.json({ ok: true, assets: freshAssets, tickets: freshTickets, ticketConflicts: [...conflicts] });
   } catch (err) {

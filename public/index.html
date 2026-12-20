@@ -98,16 +98,21 @@
           <div class="field-block">
             <label for="map-view">Exibir no mapa</label>
             <select id="map-view" aria-controls="map">
-              <option value="active">Pendentes e em conserto</option>
-              <option value="aberto">Só pendentes</option>
-              <option value="em_andamento">Só em conserto</option>
-              <option value="concluido">Só concluídos</option>
-              <option value="rework">Só retrabalho</option>
-              <option value="all">Todos os chamados</option>
-              <option value="assets">Só mapeamento</option>
-              <option value="roads">Todas as ruas e estradas</option>
-              <option value="counted">Vias com postes contados</option>
-              <option value="survey">Vias a vistoriar</option>
+              <option value="overview">Visão geral</option>
+              <optgroup label="Chamados">
+                <option value="active">Pendentes e em conserto</option>
+                <option value="aberto">Só pendentes</option>
+                <option value="em_andamento">Só em conserto</option>
+                <option value="concluido">Só concluídos</option>
+                <option value="rework">Só retrabalho</option>
+                <option value="all">Todos os chamados</option>
+              </optgroup>
+              <optgroup label="Mapeamento">
+                <option value="assets">Todos os pontos mapeados</option>
+                <option value="roads">Todas as ruas e estradas</option>
+                <option value="counted">Vias com postes contados</option>
+                <option value="survey">Vias a vistoriar</option>
+              </optgroup>
             </select>
           </div>
           <form id="map-road-search" class="field-block">
@@ -163,7 +168,7 @@
             </section>
             <aside class="map-team" aria-labelledby="map-team-title">
               <div class="map-team-heading">
-                <h2 id="map-team-title">Equipe online <span id="map-live-count">–</span></h2>
+                <h2 id="map-team-title">Técnicos online <span id="map-live-count">–</span></h2>
                 <span id="map-live-status" class="map-live-status" role="status">Conectando…</span>
               </div>
               <p id="map-live-message">Aguardando conexão para mostrar a equipe.</p>
@@ -495,7 +500,7 @@
     </div>
   </div>
 
-  <!-- MODAL: RESOLVER CHAMADO (TECNICO) -->
+  <!-- MODAL: RESOLVER CHAMADO -->
   <div id="modal-resolve" class="modal hidden" role="dialog" aria-labelledby="modal-resolve-title">
     <div class="modal-card">
       <div class="modal-header">
@@ -503,6 +508,10 @@
         <button type="button" class="btn-close" data-close="modal-resolve" aria-label="Fechar formulário">&times;</button>
       </div>
       <form id="form-resolve" class="form-stack">
+        <label id="resolve-executor-field" class="hidden">
+          <span>Quem realizou o conserto</span>
+          <select id="resolve-executor" disabled></select>
+        </label>
         <input type="hidden" id="resolve-ticket-id" />
         <input type="hidden" id="resolve-ticket-cid" />
         <label>

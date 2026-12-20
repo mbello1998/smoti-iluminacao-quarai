@@ -43,9 +43,11 @@ test('apenas um técnico assume o chamado e o ponto acompanha a conclusão', asy
   }
   const carlos = { id: 3, name: 'Carlos', role: 'tecnico' };
   const joao = { id: 4, name: 'João', role: 'tecnico' };
-  const manager = { id: 1, role: 'chefe' };
+  const manager = await db.findActiveUserById(1);
+  const deputy = await db.findActiveUserById(2);
+  const technician = await db.findActiveUserById(4);
   await assert.rejects(db.upsertTicket({ id: 8, status: 'concluido' }, carlos), { status: 409 });
-  assert.equal(await db.acceptTicket({ id: 8 }, manager), null);
+  assert.equal(await db.acceptTicket({ id: 8 }, deputy), null);
   const [accepted, conflict] = await Promise.all([db.acceptTicket({ id: 8 }, carlos), db.acceptTicket({ id: 8 }, joao)]);
   assert.equal(accepted.assigned_to, carlos.id);
   assert.equal(accepted.assigned_name, carlos.name);
@@ -58,11 +60,12 @@ test('apenas um técnico assume o chamado e o ponto acompanha a conclusão', asy
 
   const far = { lat: -30.395, lng: -56.46, accuracy: 8 };
   const completedFar = await db.upsertTicket(
-    { id: 8, status: 'concluido', assigned_to: joao.id, assigned_name: joao.name, repair_position: far },
+    { id: 8, status: 'concluido', assigned_to: joao.id, assigned_name: joao.name, resolved_by: joao.id, repair_position: far },
     carlos
   );
   assert.equal(completedFar.assigned_to, carlos.id);
   assert.equal(completedFar.assigned_name, carlos.name);
+  assert.equal(completedFar.resolved_by, carlos.id);
   await assert.rejects(db.rejectTicket(8, { reason_type: 'outro' }, manager), { status: 409 });
   const edited = await db.editTicketFields(8, { title: 'Título corrigido', assigned_name: joao.name }, manager);
   assert.equal(edited.title, 'Título corrigido');
@@ -89,4 +92,26 @@ test('apenas um técnico assume o chamado e o ponto acompanha a conclusão', asy
 
   await db.upsertTicket({ id: next.id, status: 'concluido', repair_position: { ...nearby, lat: -30.3872 } }, carlos);
   assert.equal((await db.listAssets())[0].lat, nearby.lat);
+
+  const own = await db.upsertTicket({ title: 'Conserto do chefe', client_id: 'conserto-chefe' }, manager);
+  assert.equal((await db.acceptTicket({ id: own.id }, manager)).assigned_to, manager.id);
+  const doneByManager = await db.upsertTicket({ id: own.id, status: 'concluido' }, manager);
+  assert.equal(doneByManager.resolved_by, manager.id);
+  assert.equal(doneByManager.resolved_name, manager.name);
+
+  const delegated = await db.upsertTicket({ title: 'Conserto em campo', client_id: 'conserto-equipe' }, manager);
+  await db.acceptTicket({ client_id: delegated.client_id }, manager);
+  await assert.rejects(db.upsertTicket({ id: delegated.id, status: 'concluido' }, carlos), { status: 409 });
+  await assert.rejects(db.upsertTicket({ id: delegated.id, status: 'concluido', resolved_by: deputy.id }, manager), { status: 409 });
+  const doneByTechnician = await db.upsertTicket(
+    { client_id: delegated.client_id, status: 'concluido', resolved_by: technician.id, resolved_name: 'Nome enviado' }, manager
+  );
+  assert.equal(doneByTechnician.assigned_to, manager.id);
+  assert.equal(doneByTechnician.resolved_by, technician.id);
+  assert.equal(doneByTechnician.resolved_name, technician.name);
+  assert.equal((await db.acceptTicket({ id: delegated.id }, manager)).status, 'concluido');
+  const retried = await db.upsertTicket({ id: delegated.id, status: 'concluido', resolved_by: manager.id }, manager);
+  assert.equal(retried.resolved_by, technician.id);
+  const adminEdit = await db.editTicketFields(delegated.id, { resolved_by: manager.id, resolved_name: manager.name }, manager);
+  assert.equal(adminEdit.resolved_name, technician.name);
 });

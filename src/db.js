@@ -175,6 +175,8 @@ async function initDb() {
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS materials_used TEXT DEFAULT '';
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reported_by_type TEXT NOT NULL DEFAULT 'populacao';
       ALTER TABLE tickets ADD COLUMN IF NOT EXISTS reported_by_name TEXT DEFAULT '';
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE tickets ADD COLUMN IF NOT EXISTS resolved_name TEXT;
 
       CREATE TABLE IF NOT EXISTS materials (
         id SERIAL PRIMARY KEY,
@@ -512,6 +514,14 @@ async function applyTicketUpdate(existing, data, assetId, now, user, client) {
   const startedAt = status === 'em_andamento' && !existing.started_at ? now : existing.started_at;
   const completedAt = status === 'concluido' && !existing.completed_at ? now : existing.completed_at;
   const justCompleted = status === 'concluido' && existing.status !== 'concluido';
+  let resolver = null;
+  if (justCompleted) {
+    const id = requestedResolver(data, user);
+    resolver = id === user.id ? user : (await client.query(
+      "SELECT id, name FROM users WHERE id = $1 AND role = 'tecnico' AND active FOR SHARE", [id]
+    )).rows[0];
+    if (!resolver) throw ticketConflict('Selecione um técnico ativo para registrar o conserto.');
+  }
   const asset = assetId && data.repair_position
     ? (await client.query('SELECT id, type, lat, lng, location_verified_at FROM assets WHERE id = $1', [assetId])).rows[0] : null;
   const repair = validatedRepairPosition(existing, data, asset, user);
@@ -533,7 +543,9 @@ async function applyTicketUpdate(existing, data, assetId, now, user, client) {
       materials_detail = COALESCE($14, materials_detail),
       lat = COALESCE($15, lat),
       lng = COALESCE($16, lng),
-      repair_verified_at = COALESCE($18, repair_verified_at)
+      repair_verified_at = COALESCE($18, repair_verified_at),
+      resolved_by = COALESCE($19, resolved_by),
+      resolved_name = COALESCE($20, resolved_name)
      WHERE id = $17 RETURNING *`,
     [
       data.title ?? null,
@@ -553,7 +565,9 @@ async function applyTicketUpdate(existing, data, assetId, now, user, client) {
       repair?.lat ?? data.lat ?? null,
       repair?.lng ?? data.lng ?? null,
       existing.id,
-      repair ? now : null
+      repair ? now : null,
+      resolver?.id ?? null,
+      resolver?.name ?? null
     ]
   );
   if (assetId && status === 'concluido') {
@@ -594,7 +608,7 @@ async function updatePostgresTicket(data, assetId, now, user) {
 }
 
 async function acceptTicket({ id, client_id }, user) {
-  if (user.role !== 'tecnico') return null;
+  if (!['tecnico', 'chefe'].includes(user.role)) return null;
   const now = new Date().toISOString();
   if (USE_PG) {
     const match = '(id = $1 OR ($1 IS NULL AND client_id = $2))';
@@ -608,13 +622,13 @@ async function acceptTicket({ id, client_id }, user) {
       return accepted;
     }
     const { rows: [existing] } = await pool.query(`SELECT * FROM tickets WHERE ${match}`, [id ?? null, client_id ?? null]);
-    return existing?.status === 'em_andamento' && existing.assigned_to === user.id ? existing : null;
+    return existing?.assigned_to === user.id && ['em_andamento', 'concluido'].includes(existing.status) ? existing : null;
   }
 
   const db = loadLocalDb();
   const ticket = db.tickets.find((item) => id ? item.id === Number(id) : client_id && item.client_id === client_id);
   if (!ticket) return null;
-  if (ticket.status !== 'aberto') return ticket.status === 'em_andamento' && ticket.assigned_to === user.id ? ticket : null;
+  if (ticket.status !== 'aberto') return ticket.assigned_to === user.id ? ticket : null;
   Object.assign(ticket, { status: 'em_andamento', assigned_to: user.id, assigned_name: user.name, started_at: now });
   const asset = db.assets.find((item) => item.id === ticket.asset_id);
   if (asset) Object.assign(asset, { status: 'manutencao', updated_at: now });
@@ -634,11 +648,19 @@ function ticketConflict(message) {
   return Object.assign(new Error(message), { status: 409 });
 }
 
+function requestedResolver(data, user) {
+  const id = user.role === 'chefe' ? data.resolved_by ?? user.id : user.id;
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) {
+    throw ticketConflict('Selecione quem realizou o conserto.');
+  }
+  return id;
+}
+
 function ticketUpdateStatus(existing, data, user) {
   if (data.status === 'concluido') {
-    if (user.role !== 'tecnico' || Number(existing.assigned_to) !== Number(user.id)
+    if (!['tecnico', 'chefe'].includes(user.role) || Number(existing.assigned_to) !== Number(user.id)
       || !['em_andamento', 'concluido'].includes(existing.status)) {
-      throw ticketConflict('Somente o técnico que assumiu o chamado pode concluí-lo.');
+      throw ticketConflict('Somente quem assumiu o chamado pode concluí-lo.');
     }
     return 'concluido';
   }
@@ -723,6 +745,14 @@ async function upsertTicket(data, user) {
     const nextStatus = ticketUpdateStatus(item, data, user);
     if (data.status === 'concluido' && item.status === 'concluido') return item;
     const justCompleted = nextStatus === 'concluido' && item.status !== 'concluido';
+    if (justCompleted) {
+      const id = requestedResolver(data, user);
+      const resolver = id === user.id ? user : db.users.find((account) =>
+        account.id === id && account.role === 'tecnico' && account.active !== false);
+      if (!resolver) throw ticketConflict('Selecione um técnico ativo para registrar o conserto.');
+      item.resolved_by = resolver.id;
+      item.resolved_name = resolver.name;
+    }
     const repair = validatedRepairPosition(item, data, asset, user);
     if (nextStatus === 'em_andamento' && !item.started_at) item.started_at = now;
     if (nextStatus === 'concluido' && !item.completed_at) item.completed_at = now;

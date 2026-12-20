@@ -205,7 +205,7 @@ window.LiveMap = (() => {
     for (const { asset, ids } of visible) {
       const reference = isStreetReference(asset);
       const marker = L.circleMarker([asset.lat, asset.lng], {
-        radius: reference ? 7 : 8,
+        radius: reference ? 6 : 8,
         className: `map-asset-marker map-asset-${reference ? 'reference' : asset.type}${asset.status === 'defeito' ? ' map-asset-defective' : ''}`,
         bubblingMouseEvents: false
       });
@@ -355,7 +355,9 @@ window.LiveMap = (() => {
       const location = [position.lat, position.lng];
       let marker = technicianMarkers.get(technician.id);
       if (!marker) {
-        marker = L.circleMarker(location, { radius: 10, fillColor: palette.predio_prefeitura, color: '#ffffff', weight: 3, fillOpacity: 1, bubblingMouseEvents: false });
+        marker = L.circleMarker(location, {
+          radius: 10, className: 'map-technician-position', bubblingMouseEvents: false
+        });
         marker.addTo(technicianLayer);
       } else marker.setLatLng(location);
       marker.bringToFront();
@@ -396,7 +398,7 @@ window.LiveMap = (() => {
     status.classList.toggle('is-live', connected);
     count.textContent = connected ? String(sorted.length) : '–';
     message.textContent = {
-      live: 'Nenhuma pessoa online agora.',
+      live: 'Nenhum técnico online agora.',
       offline: 'Conecte-se à internet para atualizar presença e GPS.',
       retrying: 'O servidor perdeu a conexão com esta tela. Tentando novamente.',
       connecting: 'Aguardando conexão para mostrar a equipe.'

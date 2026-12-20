@@ -6,32 +6,32 @@ function send(res, event, data) {
   if (!res.destroyed && !res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-function connectedTeam() {
-  const team = new Map();
+function connectedTechnicians() {
+  const technicians = new Map();
   for (const user of clients.values()) {
-    team.set(user.id, { id: user.id, name: user.name, role: user.role });
+    if (user.role === 'tecnico') technicians.set(user.id, { id: user.id, name: user.name, role: user.role });
   }
-  return team;
+  return technicians;
 }
 
-function canViewPosition(viewer, technicianId) {
+function canViewTechnician(viewer, technicianId) {
   return viewer.role === 'chefe' || viewer.role === 'adjunto' || viewer.id === technicianId;
 }
 
-function sendTeam(res, user, team) {
+function sendTeam(res, user, technicians) {
   const now = Date.now();
   send(res, 'live-team', {
-    online: [...team.values()],
+    online: [...technicians.values()].filter(({ id }) => canViewTechnician(user, id)),
     positions: [...positions.values()].filter((position) => (
-      team.has(position.technicianId) && now - position.updatedAt < positionLifetime &&
-      canViewPosition(user, position.technicianId)
+      technicians.has(position.technicianId) && now - position.updatedAt < positionLifetime &&
+      canViewTechnician(user, position.technicianId)
     ))
   });
 }
 
 function publishTeam() {
-  const team = connectedTeam();
-  for (const [res, user] of clients) sendTeam(res, user, team);
+  const technicians = connectedTechnicians();
+  for (const [res, user] of clients) sendTeam(res, user, technicians);
 }
 
 function connect(res, user) {
@@ -51,11 +51,12 @@ function connect(res, user) {
   }, 25_000);
   res.once('close', () => {
     clearInterval(heartbeat);
-    if (!clients.delete(res)) return;
-    if (!connectedTeam().has(user.id)) positions.delete(user.id);
+    if (!clients.delete(res) || user.role !== 'tecnico') return;
+    if (!connectedTechnicians().has(user.id)) positions.delete(user.id);
     publishTeam();
   });
-  publishTeam();
+  if (user.role === 'tecnico') publishTeam();
+  else sendTeam(res, user, connectedTechnicians());
 }
 
 function broadcast(event, data) {
@@ -63,7 +64,7 @@ function broadcast(event, data) {
 }
 
 function setPosition(user, position) {
-  if (connectedTeam().get(user.id)?.role !== 'tecnico') return false;
+  if (!connectedTechnicians().has(user.id)) return false;
   positions.set(user.id, { ...position, technicianId: user.id, updatedAt: Date.now() });
   publishTeam();
   return true;

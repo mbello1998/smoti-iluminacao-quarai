@@ -28,7 +28,9 @@ Use system fonts so the app can render offline without downloading fonts. Keep t
 
 Represent a lighting street once in the map and catalog, with an optional surveyed pole count. Imported street coordinates are geographic references and a missing count means the street still needs survey. Keep calls independently georeferenced. Use at most the first precise repair fix from an assigned technician to adjust a nearby linked street anchor. Use the municipal coat of arms from the locally cached asset, and Google Maps as an external visual reference.
 
-Search the municipal map by street, road or locality. Show counted roads as solid blue circles and roads awaiting survey as white markers with a dashed outline. Use Google Maps links for visual lookup, and use municipal records for the pole count.
+Search the municipal map by street, road or locality. Keep assets and active tickets together in the overview. In dedicated views, show only the selected assets or ticket statuses. Use solid blue circles for counted roads and orange circles with a dashed outline for roads awaiting survey. Use Google Maps links for visual lookup, and use municipal records for the pole count.
+
+Show only the technician's own presence in a technician session and all connected technicians in a management session. Keep the account that accepted a ticket separate from the recorded repair performer when the chief completes a ticket they accepted.
 
 Expose browser installation on the sign-in page and authenticated header. Keep the existing session token across launches in the same browser profile and never persist the password.
 

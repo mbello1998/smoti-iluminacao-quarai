@@ -20,7 +20,7 @@
   --map-house: #a78bfa;
   --map-repair: #ffd24a;
   --map-counted: #76bcff;
-  --map-survey: #fff;
+  --map-survey: #ff934a;
   --municipal-emblem-bg: #fff;
   --divider-overlay: rgba(255, 255, 255, 0.05);
   --lightbox-scrim: rgba(2, 4, 10, 0.92);
@@ -600,12 +600,13 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .dot-ticket-open { background: var(--danger); }
 .dot-ticket-repair { background: var(--map-repair); }
 .dot-ticket-done { background: var(--success); }
-.dot-street-reference { background: var(--map-survey); border: 3px solid var(--muted); }
+.dot-street-reference { background: var(--map-survey); border: 2px dashed var(--bg); }
 .map-box .map-asset-marker { stroke: var(--bg); stroke-width: 2.5; fill: var(--map-counted); fill-opacity: 1; }
 .map-box .map-asset-reference { fill: var(--map-survey); stroke-dasharray: 3 2; }
 .map-box .map-asset-predio_prefeitura { fill: var(--accent); }
 .map-box .map-asset-casa_populacao { fill: var(--map-house); }
 .map-box .map-asset-defective { stroke: var(--danger); }
+.map-box .map-technician-position { fill: var(--accent); fill-opacity: 1; stroke: var(--bg); stroke-width: 3; }
 .map-box .map-device-radius { fill: var(--accent); fill-opacity: 0.12; stroke: var(--accent); stroke-width: 1.5; }
 .map-box .map-device-dot { fill: var(--accent); stroke: var(--text); stroke-width: 2; }
 .map-assets-only :is(.map-device-radius, .map-device-dot) { display: none; }
