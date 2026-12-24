@@ -472,16 +472,33 @@ function ticketMaterialRows(ticket) {
   return rows.concat(legacy.filter(({ name }) => !structuredNames.has(name)));
 }
 
+function isBuildingTicket(ticket) {
+  if (!ticket) return false;
+  if (ticket.asset_type === 'predio_prefeitura') return true;
+  if (!ticket.asset_id) return false;
+  return state.assets.some((asset) => String(asset.id) === String(ticket.asset_id) && asset.type === 'predio_prefeitura');
+}
+
 function renderTickets() {
-  const container = $('#tickets-list');
+  const filtered = state.tickets.filter((t) => ticketMatchesFilter(t, state.filter));
+  renderTicketList($('#tickets-list'), filtered, 'Nenhum chamado encontrado.');
+}
+
+function renderBuildingTickets() {
+  const filter = state.buildingFilter || 'todos';
+  const filtered = state.tickets.filter((t) => isBuildingTicket(t) && ticketMatchesFilter(t, filter));
+  renderTicketList($('#building-tickets-list'), filtered, 'Nenhum chamado em prédio da prefeitura encontrado.');
+}
+
+function renderTicketList(container, filtered, emptyMessage) {
+  if (!container) return;
   const pending = OfflineSync.pendingTicketKeys();
   const activeSummary = container.contains(document.activeElement) ? document.activeElement.closest('summary') : null;
   const focusedDisclosure = activeSummary?.parentElement.dataset.ticketDisclosure;
   const expanded = new Set(Array.from(container.querySelectorAll('details[open]'), (detail) => detail.dataset.ticketDisclosure));
-  const filtered = state.tickets.filter((t) => ticketMatchesFilter(t, state.filter));
 
   if (!filtered.length) {
-    container.innerHTML = '<p class="card-meta">Nenhum chamado encontrado.</p>';
+    container.innerHTML = `<p class="card-meta">${emptyMessage}</p>`;
     return;
   }
 
@@ -754,7 +771,7 @@ function renderAll() {
   if (focusedOrigin) (findDialogOrigin(focusedOrigin) || $('.tab.active'))?.focus({ preventScroll: true });
 }
 
-const panelRenderers = { chamados: renderTickets, ativos: renderAssets, expansao: renderExpansion, relatorio: renderReport, equipe: renderTecnicos, materiais: renderMateriais };
+const panelRenderers = { chamados: renderTickets, predios: renderBuildingTickets, ativos: renderAssets, expansao: renderExpansion, relatorio: renderReport, equipe: renderTecnicos, materiais: renderMateriais };
 function renderActivePanel() {
   panelRenderers[$('.tab.active').dataset.tab]?.();
 }
@@ -1926,15 +1943,30 @@ tabs.addEventListener('keydown', (event) => {
   selectPanel(next);
 });
 
-$$('.pill').forEach((pill) => {
-  pill.addEventListener('click', () => {
-    $$('.pill').forEach((p) => {
-      p.classList.toggle('active', p === pill);
-      p.setAttribute('aria-pressed', String(p === pill));
+$$('.filter-pills').forEach((group) => {
+  const pills = Array.from(group.querySelectorAll('.pill'));
+  const isBuildings = group.dataset.ticketScope === 'buildings';
+  pills.forEach((pill) => {
+    pill.addEventListener('click', () => {
+      pills.forEach((p) => {
+        p.classList.toggle('active', p === pill);
+        p.setAttribute('aria-pressed', String(p === pill));
+      });
+      if (isBuildings) {
+        state.buildingFilter = pill.dataset.filter;
+        renderBuildingTickets();
+      } else {
+        state.filter = pill.dataset.filter;
+        renderTickets();
+      }
     });
-    state.filter = pill.dataset.filter;
-    renderTickets();
   });
+});
+
+$('#btn-new-building-ticket')?.addEventListener('click', () => {
+  $('#btn-new-ticket')?.click();
+  const firstBuilding = state.assets.find((asset) => asset.type === 'predio_prefeitura');
+  if (firstBuilding && $('#ticket-asset')) $('#ticket-asset').value = String(firstBuilding.id);
 });
 
 function bindWorkspaceFilters(name, filters, render) {

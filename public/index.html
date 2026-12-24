@@ -83,6 +83,7 @@
     <div class="tabs" role="tablist" aria-label="Painel">
       <button class="tab active" id="aba-mapa" data-tab="mapa" role="tab" aria-controls="tab-mapa" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3z"/><path d="M9 7v13M15 4v13"/></svg><span class="tab-label">Mapa</span></button>
       <button class="tab" id="aba-chamados" data-tab="chamados" role="tab" aria-controls="tab-chamados" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="tab-label">Chamados</span></button>
+      <button class="tab" id="aba-predios" data-tab="predios" role="tab" aria-controls="tab-predios" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-4h6v4"/><path d="M9 10h1m4 0h1m-6 3h1m4 0h1"/></svg><span class="tab-label">Prédios</span></button>
       <button class="tab" id="aba-ativos" data-tab="ativos" role="tab" aria-controls="tab-ativos" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="tab-label">Mapeamento</span></button>
       <button class="tab" id="aba-expansao" data-tab="expansao" role="tab" aria-controls="tab-expansao" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a6 6 0 0 0-3 11.2V16h6v-2.8A6 6 0 0 0 12 2z"/></svg><span class="tab-label">Ampliação LED</span></button>
       <button class="tab manager-only" id="aba-relatorio" data-tab="relatorio" role="tab" aria-controls="tab-relatorio" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg><span class="tab-label">Relatório</span></button>
@@ -198,6 +199,24 @@
           </div>
         </div>
         <div id="tickets-list" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB: CHAMADOS EM PRÉDIOS DA PREFEITURA -->
+      <section id="tab-predios" class="tab-panel" role="tabpanel" aria-labelledby="aba-predios">
+        <div class="panel-header workspace-heading">
+          <h2>Prédios da Prefeitura · Eletricista</h2>
+          <button type="button" id="btn-new-building-ticket" class="btn btn-primary btn-sm manager-only" data-dialog-origin="novo-chamado-predio">+ Novo chamado</button>
+        </div>
+        <div class="panel-header">
+          <div class="filter-pills" data-ticket-scope="buildings">
+            <button type="button" class="pill active" data-filter="todos" aria-pressed="true">Todos</button>
+            <button type="button" class="pill" data-filter="aberto" aria-pressed="false">Abertos</button>
+            <button type="button" class="pill" data-filter="em_andamento" aria-pressed="false">Em Andamento</button>
+            <button type="button" class="pill" data-filter="concluido" aria-pressed="false">Concluídos</button>
+            <button type="button" class="pill" data-filter="rework" aria-pressed="false">Retrabalho</button>
+          </div>
+        </div>
+        <div id="building-tickets-list" class="cards-grid"></div>
       </section>
 
       <!-- TAB: MAPEAMENTO -->
