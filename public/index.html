@@ -109,6 +109,7 @@
               </optgroup>
               <optgroup label="Mapeamento">
                 <option value="assets">Todos os pontos mapeados</option>
+                <option value="buildings">Prédios municipais</option>
                 <option value="roads">Todas as ruas e estradas</option>
                 <option value="counted">Vias com postes contados</option>
                 <option value="survey">Vias a vistoriar</option>
@@ -116,7 +117,7 @@
             </select>
           </div>
           <form id="map-road-search" class="field-block">
-            <label for="map-road-query">Rua, estrada ou localidade</label>
+            <label id="map-query-label" for="map-road-query">Rua, estrada ou localidade</label>
             <div class="map-search-controls">
               <input type="search" id="map-road-query" placeholder="Ex.: BR-377" maxlength="200" aria-controls="map" />
               <button type="submit" class="btn btn-primary">Filtrar</button>
@@ -206,8 +207,8 @@
           <button type="button" id="btn-new-asset" class="btn btn-primary manager-only" data-dialog-origin="novo-ponto">+ Novo ponto</button>
         </div>
         <div class="workspace-filters">
-          <div class="field-block workspace-query"><label for="asset-search">Buscar ponto</label><input type="search" id="asset-search" placeholder="Código, rua ou bairro" /></div>
-          <div class="field-block"><label for="asset-type-filter">Tipo</label><select id="asset-type-filter"><option value="">Todos</option><option value="poste">Poste</option><option value="predio_prefeitura">Prédio da Prefeitura</option><option value="casa_populacao">Casa popular</option><option value="street-reference">Rua de referência</option></select></div>
+          <div class="field-block workspace-query"><label for="asset-search">Buscar ponto</label><input type="search" id="asset-search" placeholder="Nome, endereço ou bairro" /></div>
+          <div class="field-block"><label for="asset-type-filter">Tipo</label><select id="asset-type-filter"><option value="">Todos</option><option value="poste">Postes</option><option value="predio_prefeitura">Prédios</option><option value="casa_populacao">Casas populares</option><option value="street-reference">Vias de referência</option></select></div>
           <div class="field-block"><label for="asset-status-filter">Situação</label><select id="asset-status-filter"><option value="">Todas</option><option value="ativo">Ativo</option><option value="defeito">Com defeito</option><option value="manutencao">Em manutenção</option></select></div>
         </div>
         <div class="workspace-results"><p class="workspace-count" id="asset-count" role="status"></p><button type="button" class="btn btn-ghost btn-sm hidden" id="asset-filters-reset">Limpar filtros</button></div>
@@ -359,7 +360,7 @@
           <div class="field-block">
             <label for="asset-lat">Latitude</label>
             <div class="coordinate-control">
-              <input type="number" step="any" id="asset-lat" data-limit="90" required />
+              <input type="number" step="any" min="-90" max="90" id="asset-lat" data-limit="90" required />
               <button type="button" class="btn coordinate-step" value="1" aria-label="Aumentar latitude" aria-controls="asset-lat"></button>
               <button type="button" class="btn coordinate-step" value="-1" aria-label="Diminuir latitude" aria-controls="asset-lat"></button>
             </div>
@@ -367,13 +368,14 @@
           <div class="field-block">
             <label for="asset-lng">Longitude</label>
             <div class="coordinate-control">
-              <input type="number" step="any" id="asset-lng" data-limit="180" required />
+              <input type="number" step="any" min="-180" max="180" id="asset-lng" data-limit="180" required />
               <button type="button" class="btn coordinate-step" value="1" aria-label="Aumentar longitude" aria-controls="asset-lng"></button>
               <button type="button" class="btn coordinate-step" value="-1" aria-label="Diminuir longitude" aria-controls="asset-lng"></button>
             </div>
           </div>
           <output class="visually-hidden" id="coordinate-announcement" for="asset-lat asset-lng"></output>
         </div>
+        <p id="asset-coordinate-help" class="card-meta hidden">Você pode cadastrar o prédio pelo endereço e adicionar as coordenadas depois.</p>
         <button type="button" id="btn-asset-gps" class="btn btn-ghost btn-sm">Usar meu GPS atual</button>
         <label>
           <span>Observações</span>

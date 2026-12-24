@@ -10,6 +10,11 @@ const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 const MATERIAL_CATALOG_MIGRATION = 'estoque-inicial-materiais-rede-iluminacao';
+const MUNICIPAL_BUILDINGS_MIGRATION = 'cadastro-predios-municipais-quarai-2026';
+const LEGACY_MUNICIPAL_BUILDINGS = {
+  'seed-pref-2': { name: 'Vila kennedy', notes: 'Prédio público (community_centre)' },
+  'seed-pref-4': { name: 'ESF PROFLURB', notes: 'Prédio público (clinic)' }
+};
 const INITIAL_STOCK_UNLISTED = 1;
 // Saldos de partida para conferência e ajuste no depósito.
 const DEFAULT_MATERIALS = [
@@ -106,6 +111,98 @@ function saveLocalDb(db) {
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
 }
 
+function buildingKey(value) {
+  return (value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/\bav\b/g, 'avenida').replace(/\br\b/g, 'rua')
+    .replace(/\bdr\b/g, 'doutor')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function municipalBuildingUpdates(buildings, assets) {
+  return buildings.map((building) => {
+    const address = buildingKey(building.address);
+    const existing = assets.find((asset) => asset.client_id === building.client_id ||
+      (asset.type === 'predio_prefeitura' &&
+        (buildingKey(asset.name) === buildingKey(building.name) ||
+          (/\s\d+$/.test(address) && buildingKey(asset.address) === address))))
+      || assets.find((asset) => building.legacy_client_id && asset.client_id === building.legacy_client_id
+        && asset.type === 'predio_prefeitura' && asset.name === LEGACY_MUNICIPAL_BUILDINGS[asset.client_id]?.name);
+    const legacy = LEGACY_MUNICIPAL_BUILDINGS[existing?.client_id];
+    const sameAddress = !existing?.address || buildingKey(existing.address) === address;
+    return {
+      id: existing?.id,
+      client_id: building.client_id,
+      code: building.code,
+      name: legacy?.name === existing?.name || !existing ? building.name : existing.name,
+      address: existing?.address || building.address,
+      neighborhood: existing?.neighborhood || building.neighborhood || '',
+      lat: existing?.lat ?? (sameAddress ? building.lat : null) ?? null,
+      lng: existing?.lng ?? (sameAddress ? building.lng : null) ?? null,
+      notes: (legacy && existing.notes === legacy.notes ? '' : existing?.notes) || (sameAddress ? building.notes : ''),
+      source_url: existing?.source_url || (sameAddress ? building.source_url : null)
+    };
+  });
+}
+
+async function importMunicipalBuildings() {
+  const seedPath = path.join(__dirname, 'municipal-buildings.json');
+  if (!fs.existsSync(seedPath)) return;
+  const buildings = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+  if (!USE_PG) {
+    const db = loadLocalDb();
+    if (db.municipalBuildingsInitialized) return;
+    const now = new Date().toISOString();
+    for (const { id, ...building } of municipalBuildingUpdates(buildings, db.assets)) {
+      if (id) {
+        const asset = db.assets.find((row) => row.id === id);
+        const { client_id, code, ...details } = building;
+        Object.assign(asset, details);
+      } else {
+        db.assets.push({ ...building, id: db.seq.assets++, type: 'predio_prefeitura', status: 'ativo',
+          created_at: now, updated_at: now });
+      }
+    }
+    db.municipalBuildingsInitialized = true;
+    saveLocalDb(db);
+    return;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const migration = await client.query(
+      'INSERT INTO app_data_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING RETURNING name',
+      [MUNICIPAL_BUILDINGS_MIGRATION]
+    );
+    if (migration.rowCount) {
+      await client.query('LOCK TABLE assets IN SHARE ROW EXCLUSIVE MODE');
+      const { rows } = await client.query("SELECT * FROM assets WHERE type = 'predio_prefeitura' ORDER BY id");
+      for (const building of municipalBuildingUpdates(buildings, rows)) {
+        const { id, client_id, code, name, address, neighborhood, lat, lng, notes, source_url } = building;
+        const details = [name, address, neighborhood, lat, lng, notes, source_url];
+        if (id) {
+          await client.query(
+            'UPDATE assets SET name=$1, address=$2, neighborhood=$3, lat=$4, lng=$5, notes=$6, source_url=$7 WHERE id=$8',
+            [...details, id]
+          );
+        } else {
+          await client.query(
+            `INSERT INTO assets (name, address, neighborhood, lat, lng, notes, source_url, client_id, code, type)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'predio_prefeitura') ON CONFLICT (client_id) DO NOTHING`,
+            [...details, client_id, code]
+          );
+        }
+      }
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function initDb() {
   if (USE_PG) {
     pool = new Pool({
@@ -144,6 +241,8 @@ async function initDb() {
 
       ALTER TABLE assets ADD COLUMN IF NOT EXISTS pole_count INTEGER CHECK (pole_count IS NULL OR pole_count >= 0);
       ALTER TABLE assets ADD COLUMN IF NOT EXISTS location_verified_at TIMESTAMPTZ;
+      ALTER TABLE assets ADD COLUMN IF NOT EXISTS source_url TEXT;
+      ALTER TABLE assets ALTER COLUMN lat DROP NOT NULL, ALTER COLUMN lng DROP NOT NULL;
 
       CREATE TABLE IF NOT EXISTS tickets (
         id SERIAL PRIMARY KEY,
@@ -305,6 +404,7 @@ async function initDb() {
       saveLocalDb(db);
     }
   }
+  await importMunicipalBuildings();
 }
 
 async function findUserByUsername(username) {
@@ -344,6 +444,15 @@ async function listAssets() {
 
 async function upsertAsset(data, userId) {
   const now = new Date().toISOString();
+  const coordinatesAbsent = data.lat == null && data.lng == null;
+  const coordinatesProvided = data.lat !== undefined || data.lng !== undefined;
+  if (!(coordinatesAbsent && data.type === 'predio_prefeitura') &&
+    (data.lat == null || data.lng == null || data.lat === '' || data.lng === '' ||
+      !(Math.abs(Number(data.lat)) <= 90 && Math.abs(Number(data.lng)) <= 180))) {
+    throw new Error('Informe uma latitude e longitude válidas');
+  }
+  const lat = coordinatesAbsent ? null : Number(data.lat);
+  const lng = coordinatesAbsent ? null : Number(data.lng);
   if (data.pole_count !== undefined && data.pole_count !== null && (!Number.isInteger(Number(data.pole_count)) || Number(data.pole_count) < 0)) {
     throw new Error('Quantidade de postes inválida');
   }
@@ -358,22 +467,24 @@ async function upsertAsset(data, userId) {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
          ON CONFLICT (client_id) DO NOTHING
          RETURNING *`,
-        [data.client_id, data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', poleCount, userId]
+        [data.client_id, data.type, data.code, data.name, data.address || '', data.neighborhood || '', lat, lng, data.status || 'ativo', data.notes || '', poleCount, userId]
       );
       if (insertRes.rows[0]) return insertRes.rows[0];
 
       const { rows } = await pool.query(
-        `UPDATE assets SET type=$1, code=$2, name=$3, address=$4, neighborhood=$5, lat=$6, lng=$7, status=$8, notes=$9,
+        `UPDATE assets SET type=$1, code=$2, name=$3, address=$4, neighborhood=$5,
+         lat=CASE WHEN $13 THEN $6 ELSE lat END, lng=CASE WHEN $13 THEN $7 ELSE lng END, status=$8, notes=$9,
          pole_count=CASE WHEN $12 THEN $10 ELSE pole_count END, updated_at=NOW()
          WHERE client_id=$11 RETURNING *`,
-        [data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', poleCount, data.client_id, data.pole_count !== undefined]
+        [data.type, data.code, data.name, data.address || '', data.neighborhood || '', lat, lng, data.status || 'ativo',
+          data.notes || '', poleCount, data.client_id, data.pole_count !== undefined, coordinatesProvided]
       );
       return rows[0];
     }
     const { rows } = await pool.query(
       `INSERT INTO assets (client_id, type, code, name, address, neighborhood, lat, lng, status, notes, pole_count, created_by)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [data.client_id || null, data.type, data.code, data.name, data.address || '', data.neighborhood || '', data.lat, data.lng, data.status || 'ativo', data.notes || '', poleCount, userId]
+      [data.client_id || null, data.type, data.code, data.name, data.address || '', data.neighborhood || '', lat, lng, data.status || 'ativo', data.notes || '', poleCount, userId]
     );
     return rows[0];
   }
@@ -388,8 +499,8 @@ async function upsertAsset(data, userId) {
       name: data.name ?? item.name,
       address: data.address ?? item.address,
       neighborhood: data.neighborhood ?? item.neighborhood,
-      lat: data.lat ?? item.lat,
-      lng: data.lng ?? item.lng,
+      lat: coordinatesProvided ? lat : item.lat,
+      lng: coordinatesProvided ? lng : item.lng,
       status: data.status ?? item.status,
       notes: data.notes ?? item.notes,
       pole_count: data.pole_count === undefined ? item.pole_count ?? null : poleCount,
@@ -404,8 +515,8 @@ async function upsertAsset(data, userId) {
       name: data.name,
       address: data.address || '',
       neighborhood: data.neighborhood || '',
-      lat: Number(data.lat),
-      lng: Number(data.lng),
+      lat,
+      lng,
       status: data.status || 'ativo',
       notes: data.notes || '',
       pole_count: poleCount,

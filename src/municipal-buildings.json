@@ -1,0 +1,414 @@
+[
+  {
+    "client_id": "municipal-sede",
+    "code": "PMQ-01",
+    "name": "Prefeitura Municipal de Quaraí",
+    "address": "Avenida Artigas, 310",
+    "neighborhood": "Centro",
+    "notes": "Palácio Dr. Heraclides Santa Helena. Gabinete, Vice-Prefeitura, Administração, Fazenda e Desenvolvimento Econômico. Telefone geral (55) 3423-1001. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://www.quarai.rs.gov.br/prefeitura/departamento",
+    "lat": -30.389504,
+    "lng": -56.452787
+  },
+  {
+    "client_id": "municipal-cultura",
+    "code": "PMQ-02",
+    "name": "Centro Cultural e Biblioteca Municipal",
+    "address": "Rua General Canabarro, 1",
+    "neighborhood": "Centro",
+    "notes": "Secretaria de Cultura, Turismo e Eventos. Praça General Osório. Telefone (55) 3423-1198. O IBGE registrou o acesso ao Centro Cultural pelo lado da Avenida Sete de Setembro.",
+    "source_url": "https://quarai.rs.gov.br/public/index.php/prefeitura/detalhe-departamento/9/cultura-turismo-e-eventos/",
+    "lat": -30.389232,
+    "lng": -56.450994
+  },
+  {
+    "client_id": "municipal-saude",
+    "code": "PMQ-03",
+    "name": "Secretaria de Saúde e Unidade Municipal de Saúde",
+    "address": "Rua Ascânio Tubino, 734",
+    "neighborhood": "Centro",
+    "notes": "Policlínica (CNES 2247186), ESF 06 Jorge Japur (CNES 0881767) e equipe de atendimento domiciliar EMAD (CNES 4788966). Secretaria (55) 3423-1667. Policlínica (55) 3423-1433. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315302247186",
+    "lat": -30.379173,
+    "lng": -56.46128
+  },
+  {
+    "client_id": "municipal-educacao",
+    "code": "PMQ-04",
+    "name": "Secretaria Municipal de Educação",
+    "address": "Avenida General Canabarro, 477",
+    "neighborhood": "Centro",
+    "notes": "Telefone (55) 3423-6416. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/menu-secretaria/",
+    "lat": -30.389637,
+    "lng": -56.45104
+  },
+  {
+    "client_id": "municipal-agricultura",
+    "code": "PMQ-05",
+    "name": "Secretaria Municipal de Agricultura",
+    "address": "Rua Osvaldo Lutcho, 550",
+    "neighborhood": "Vila José Carlos Soriano",
+    "notes": "Grafia do logradouro conforme a Prefeitura. Telefone (55) 3423-5117. O IBGE registra o mesmo serviço e número na Rua Oscar Lucho, 550.",
+    "source_url": "https://www.quarai.rs.gov.br/prefeitura/departamento",
+    "lat": -30.371619,
+    "lng": -56.465471
+  },
+  {
+    "client_id": "municipal-assistencia",
+    "code": "PMQ-06",
+    "name": "Secretaria Municipal de Assistência Social e Cidadania",
+    "address": "Rua Duque de Caxias, 1080",
+    "neighborhood": "Centro",
+    "notes": "Setor do Cadastro Único. Telefone (55) 3423-1447.",
+    "source_url": "https://www.quarai.rs.gov.br/prefeitura/departamento"
+  },
+  {
+    "client_id": "municipal-obras",
+    "code": "PMQ-07",
+    "name": "Secretaria de Obras, Transportes e Infraestrutura (SMOTI)",
+    "address": "Rua Duque de Caxias, 1879",
+    "neighborhood": "Centro",
+    "notes": "Telefone (55) 3423-1401. O Censo registra o acesso da Secretaria na Rua Duque de Caxias, sem número.",
+    "source_url": "https://www.quarai.rs.gov.br/prefeitura/departamento",
+    "lat": -30.374581,
+    "lng": -56.457702
+  },
+  {
+    "client_id": "municipal-centro-esportivo",
+    "code": "PMQ-08",
+    "name": "Centro Esportivo Municipal",
+    "address": "Rua Soares Andrea",
+    "notes": "Secretaria de Desporto e Lazer e ginásio do Centro Esportivo. Telefone (55) 3423-4202. O IBGE registra o acesso pela Rua Vigário da Cruz Jobim.",
+    "source_url": "https://quarai.rs.gov.br/prefeitura/detalhe-departamento/4/-desporto-e-lazer/",
+    "lat": -30.372738,
+    "lng": -56.453595
+  },
+  {
+    "client_id": "municipal-ginasio-heraclito",
+    "code": "PMQ-09",
+    "name": "Ginásio Municipal Heráclito de Oliveira Júnior",
+    "address": "Rua Coronel Miguel Corrêa, 493",
+    "neighborhood": "Centro",
+    "notes": "Ginásio municipalizado junto ao Instituto Diehl. O ponto do IBGE indica o acesso ao complexo escolar no mesmo número.",
+    "source_url": "https://mail.quarai.rs.gov.br/EDITAIS_tomadas_de_preco.htm",
+    "lat": -30.382947,
+    "lng": -56.453701
+  },
+  {
+    "client_id": "municipal-estadio",
+    "code": "PMQ-10",
+    "name": "Estádio Municipal Aluízio Falcão",
+    "address": "Rua Florêncio Ribeiro, 497",
+    "notes": "Equipamento esportivo municipal. A licitação de iluminação registra o logradouro. O IBGE registra o estádio no nº 497.",
+    "source_url": "https://mail.quarai.rs.gov.br/EDITAIS_tomadas_de_preco.htm",
+    "lat": -30.381084,
+    "lng": -56.448827
+  },
+  {
+    "client_id": "municipal-cemiterio",
+    "code": "PMQ-11",
+    "name": "Cemitério Público Municipal",
+    "address": "Avenida Ayrton Senna",
+    "notes": "Endereço do complexo conforme o edital de ampliação.",
+    "source_url": "https://mail.quarai.rs.gov.br/EDITAIS_tomadas_de_preco.htm"
+  },
+  {
+    "client_id": "municipal-cras",
+    "code": "PMQ-12",
+    "name": "CRAS Acolher",
+    "address": "Rua Francisco Carlos Reverbel, 675",
+    "neighborhood": "Centro",
+    "notes": "Em frente à Vila Militar. Telefone (55) 3423-2867. Endereço publicado após a mudança da Rua Alegrete. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://mail.quarai.rs.gov.br/2022/cras/novo.html",
+    "lat": -30.384125,
+    "lng": -56.452023
+  },
+  {
+    "client_id": "municipal-creas",
+    "code": "PMQ-13",
+    "name": "CREAS",
+    "address": "Rua Félix da Cunha, 1243",
+    "neighborhood": "Centro",
+    "notes": "Centro de Referência Especializado em Assistência Social. Imóvel identificado em contrato de locação de 2026.",
+    "source_url": "https://www.quarai.rs.gov.br/licitacao/lista/2026/categoria/19/inexigibilidade/"
+  },
+  {
+    "client_id": "municipal-esf-gaudencio",
+    "code": "PMQ-14",
+    "name": "ESF 01 Vila Gaudêncio",
+    "address": "Rua Sacristão, 20",
+    "neighborhood": "Gaudêncio Conceição",
+    "notes": "CNES 5708990. Telefone (55) 98404-9012. O IBGE identifica a unidade na Travessa do Sacristão, sem número.",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315305708990",
+    "lat": -30.39534,
+    "lng": -56.444641
+  },
+  {
+    "client_id": "municipal-esf-profilurb",
+    "code": "PMQ-15",
+    "name": "ESF 02 Vila Profilurb",
+    "address": "Rua Trajano dos Santos, 100",
+    "neighborhood": "Vila Profilurb",
+    "notes": "CNES 5709008. Telefone (55) 98404-9226. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315305709008",
+    "legacy_client_id": "seed-pref-4",
+    "lat": -30.366915,
+    "lng": -56.452516
+  },
+  {
+    "client_id": "municipal-esf-kennedy",
+    "code": "PMQ-16",
+    "name": "ESF 03 Vila Kennedy",
+    "address": "Rua Pacheco Ximenes, 132",
+    "neighborhood": "Vila Kennedy",
+    "notes": "CNES 5709016. Telefone (55) 98448-8367. O IBGE identifica a unidade na Rua Pacheco Chimenes, sem número.",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315305709016",
+    "legacy_client_id": "seed-pref-2",
+    "lat": -30.371911,
+    "lng": -56.449367
+  },
+  {
+    "client_id": "municipal-esf-julio",
+    "code": "PMQ-17",
+    "name": "ESF 04 Júlio",
+    "address": "Rua Júlio de Castilhos, 880",
+    "notes": "CNES 7013256. Telefone (55) 98405-1734. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315307013256",
+    "lat": -30.377298,
+    "lng": -56.449331
+  },
+  {
+    "client_id": "municipal-esf-olimpo",
+    "code": "PMQ-18",
+    "name": "ESF 05 Vila Olimpo",
+    "address": "Rua La Hire da Luz, 665",
+    "neighborhood": "Vila Olimpo",
+    "notes": "CNES 7447043. Telefone (55) 98431-8150.",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315307447043"
+  },
+  {
+    "client_id": "municipal-esf-soriano",
+    "code": "PMQ-19",
+    "name": "ESF 07 José Carlos Soriano",
+    "address": "Rua Oscar Lucho, 570",
+    "neighborhood": "José Carlos Soriano",
+    "notes": "CNES 7447205. Grafia do logradouro conforme o CNES. Telefone (55) 98404-9117. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315307447205",
+    "lat": -30.371689,
+    "lng": -56.465675
+  },
+  {
+    "client_id": "municipal-esf-sao-francisco",
+    "code": "PMQ-20",
+    "name": "ESF 08 São Francisco e Centro de Atendimento Multiprofissional",
+    "address": "Rua 15 de Novembro, 500",
+    "neighborhood": "Centro",
+    "notes": "ESF (CNES 4055594) e Centro de Atendimento Multiprofissional (CNES 4189175) constam no mesmo endereço.",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315304055594"
+  },
+  {
+    "client_id": "municipal-caps",
+    "code": "PMQ-21",
+    "name": "CAPS I Sais Mental Esperança",
+    "address": "Rua Adroaldo Tito Moreira, 260",
+    "neighborhood": "Jesus Carreiro",
+    "notes": "Centro de Atenção Psicossocial. CNES 2248042. O IBGE registrou a unidade na Rua Josué de Almeida, 260. Coordenadas a confirmar devido à divergência.",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315302248042"
+  },
+  {
+    "client_id": "municipal-samu",
+    "code": "PMQ-22",
+    "name": "Base do SAMU de Quaraí",
+    "address": "Rua Ascânio Tubino, 780, fundos",
+    "neighborhood": "Centro",
+    "notes": "Endereço da base. CNES 7063520. O ponto do IBGE indica o acesso do complexo hospitalar no nº 780. A base fica nos fundos.",
+    "source_url": "https://cnes2.datasus.gov.br/Mod_Conjunto.asp?VCo_Unidade=4315307063520",
+    "lat": -30.379012,
+    "lng": -56.460803
+  },
+  {
+    "client_id": "municipal-escola-brasil",
+    "code": "PMQ-23",
+    "name": "EMEF Brasil",
+    "address": "Avenida Artigas, 603",
+    "neighborhood": "Centro",
+    "notes": "Escola Municipal de Ensino Fundamental.",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/escola/"
+  },
+  {
+    "client_id": "municipal-escola-gaudencio",
+    "code": "PMQ-24",
+    "name": "EMEF Gaudêncio Conceição",
+    "address": "Rua General Canabarro, 487",
+    "neighborhood": "Centro",
+    "notes": "Escola Municipal de Ensino Fundamental e ginásio escolar. O Censo registrou a entrada da escola como nº 477. O Portal da Educação publica nº 487.",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/escola/",
+    "lat": -30.389748,
+    "lng": -56.45071
+  },
+  {
+    "client_id": "municipal-escola-emilio-callo",
+    "code": "PMQ-25",
+    "name": "EMEF Emílio Callo",
+    "address": "Rua Ascânio Tubino, s/nº",
+    "neighborhood": "Saladeiro",
+    "notes": "Escola Municipal de Ensino Fundamental. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/escola/",
+    "lat": -30.385339,
+    "lng": -56.481549
+  },
+  {
+    "client_id": "municipal-escola-joao-tubino",
+    "code": "PMQ-26",
+    "name": "EMEF João Tubino",
+    "address": "1º Distrito Areal",
+    "notes": "Escola Municipal de Ensino Fundamental. Endereço rural por localidade.",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/escola/"
+  },
+  {
+    "client_id": "municipal-escola-hector",
+    "code": "PMQ-27",
+    "name": "EMEF Hector da Luz Gorostide",
+    "address": "Vila Nossa Senhora das Graças, Pai-Passo",
+    "notes": "Escola Municipal de Ensino Fundamental. Endereço rural por localidade. O IBGE identifica o acesso no Corredor Altivo Lopes.",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/escola/",
+    "lat": -30.129872,
+    "lng": -55.898465
+  },
+  {
+    "client_id": "municipal-escola-walter",
+    "code": "PMQ-28",
+    "name": "EMEF Walter Elizalde Osório",
+    "address": "Coxilha de São Rafael",
+    "notes": "Escola Municipal de Ensino Fundamental. Endereço rural por localidade. O IBGE identifica o acesso no Corredor Coxilha de São Rafael.",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/escola/",
+    "lat": -30.33719,
+    "lng": -55.897002
+  },
+  {
+    "client_id": "municipal-escola-joao-vieira",
+    "code": "PMQ-29",
+    "name": "EMEF Dr. João Vieira de Macedo",
+    "address": "Garupá, Cabanha Azul",
+    "notes": "Escola Municipal de Ensino Fundamental. Endereço rural por localidade.",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/escola/"
+  },
+  {
+    "client_id": "municipal-polo-uab",
+    "code": "PMQ-30",
+    "name": "Polo UAB de Quaraí",
+    "address": "Rua Anhangá Pita, 600",
+    "neighborhood": "Gaudêncio Conceição",
+    "notes": "Polo da Universidade Aberta do Brasil. O IBGE registra a grafia Anhangá Pitan.",
+    "source_url": "https://quarai.rs.gov.br/portal-educacao/detalhe-escola/2/",
+    "lat": -30.394853,
+    "lng": -56.444705
+  },
+  {
+    "client_id": "municipal-creche-chapeuzinho",
+    "code": "PMQ-31",
+    "name": "EMEI Chapeuzinho Vermelho",
+    "address": "Rua Getúlio Vargas, 101",
+    "neighborhood": "José Carlos Soriano",
+    "notes": "Escola Municipal de Educação Infantil. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.370367,
+    "lng": -56.466227
+  },
+  {
+    "client_id": "municipal-creche-morelle",
+    "code": "PMQ-32",
+    "name": "EMEI João Batista Ferreira Morelle",
+    "address": "Rua Professor Luiz Pozzer, 21",
+    "notes": "Endereço publicado como Rua Professor Luiz Pozzer, 21. O IBGE identifica a escola no nº 21 da Rua Professor Posser, Vila Santa Helenara. Outro diretório indica Rua Ernesto Che Guevara, 21. Confirme o acesso com a unidade.",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.373204,
+    "lng": -56.457992,
+    "neighborhood": "Vila Santa Helenara"
+  },
+  {
+    "client_id": "municipal-creche-juvenal",
+    "code": "PMQ-33",
+    "name": "EMEI Juvenal da Silva Ferrão",
+    "address": "Rua dos Direitos Humanos, 524",
+    "neighborhood": "Lauro Dorneles Macedo",
+    "notes": "Escola Municipal de Educação Infantil. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.369313,
+    "lng": -56.445158
+  },
+  {
+    "client_id": "municipal-creche-luxemburgo",
+    "code": "PMQ-34",
+    "name": "EMEI Nossa Senhora de Luxemburgo",
+    "address": "Rua Dartagnan Tubino, 1261",
+    "neighborhood": "Centro",
+    "notes": "Escola Municipal de Educação Infantil. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.375973,
+    "lng": -56.44898
+  },
+  {
+    "client_id": "municipal-creche-polegar",
+    "code": "PMQ-35",
+    "name": "EMEI Pequeno Polegar",
+    "address": "Rua Cerro do Jarau, 507",
+    "neighborhood": "Gaudêncio Conceição",
+    "notes": "Escola Municipal de Educação Infantil. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.397637,
+    "lng": -56.442002
+  },
+  {
+    "client_id": "municipal-creche-principe",
+    "code": "PMQ-36",
+    "name": "EMEI Pequeno Príncipe",
+    "address": "Rua Ascânio Tubino, 560",
+    "neighborhood": "Saladeiro",
+    "notes": "Escola Municipal de Educação Infantil. Referência do acesso conforme o IBGE (Censo 2022).",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.384521,
+    "lng": -56.477515
+  },
+  {
+    "client_id": "municipal-creche-pimpolho",
+    "code": "PMQ-37",
+    "name": "EMEI Pimpolho",
+    "address": "Rua Dr. Acauan, 294",
+    "neighborhood": "Centro",
+    "notes": "Escola Municipal de Educação Infantil.",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal"
+  },
+  {
+    "client_id": "municipal-creche-serelepe",
+    "code": "PMQ-38",
+    "name": "EMEI Serelepe",
+    "address": "Rua Nair Tourrocoo, 181",
+    "neighborhood": "Vila Olimpo",
+    "notes": "Escola Municipal de Educação Infantil. Grafia do logradouro conforme o diretório escolar. O IBGE registra a grafia Nair Tourrouco.",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.381874,
+    "lng": -56.462654
+  },
+  {
+    "client_id": "municipal-creche-sonho",
+    "code": "PMQ-39",
+    "name": "EMEI Sonho Encantado",
+    "address": "Rua 09, Quadra H, 68",
+    "neighborhood": "Dr. Aldo Pereira Giudice",
+    "notes": "Escola Municipal de Educação Infantil. O IBGE identifica a creche na Rua Cândido Ximenes Nunes, sem número.",
+    "source_url": "https://www.escol.as/cidades/4938-quarai/dependencia/municipal",
+    "lat": -30.366729,
+    "lng": -56.451989
+  },
+  {
+    "client_id": "municipal-conselho-tutelar",
+    "code": "PMQ-40",
+    "name": "Conselho Tutelar de Quaraí",
+    "address": "Avenida Sete de Setembro, 896",
+    "neighborhood": "Centro",
+    "notes": "Endereço recenseado pelo IBGE em 2022. Confirme o endereço atual antes do deslocamento.",
+    "source_url": "https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/Censo_Demografico_2022/Arquivos_CNEFE/CSV/Municipio/43_RS/4315305_QUARAI.zip"
+  }
+]

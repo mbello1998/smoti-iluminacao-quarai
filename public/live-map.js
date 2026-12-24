@@ -210,9 +210,10 @@ window.LiveMap = (() => {
         bubblingMouseEvents: false
       });
       marker.bindPopup(() => {
+        const notes = reference || (asset.type === 'predio_prefeitura' && asset.source_url) ? '' : asset.notes;
         const details = popup([asset.code, asset.name].filter(Boolean).join(' · '), [
           reference ? 'Via a vistoriar · postes a conferir' : asset.type === 'poste' ? `${asset.pole_count} ${asset.pole_count === 1 ? 'poste contado' : 'postes contados'}` : types[asset.type],
-          asset.address, asset.neighborhood, asset.location_verified_at ? 'Local confirmado em atendimento' : '', reference ? '' : asset.notes
+          asset.address, asset.neighborhood, asset.location_verified_at ? 'Local confirmado em atendimento' : '', notes
         ]);
         const link = document.createElement('a');
         link.className = 'btn btn-ghost btn-sm map-asset-google';

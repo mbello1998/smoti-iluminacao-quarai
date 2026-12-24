@@ -284,47 +284,58 @@ let ticketPoint;
 let reworkByTicket = new Map();
 let mapRoadQuery = '';
 const mapRoadViews = new Set(['roads', 'counted', 'survey']);
-const mapAssetViews = new Set(['overview', 'assets', ...mapRoadViews]);
+const mapAssetViews = new Set(['overview', 'assets', 'buildings', ...mapRoadViews]);
 
 function normalizeRoadQuery(value) {
   return foldSearchText(value || '').replace(/\b([a-z]{2})[\s-]*(\d{2,3})\b/g, '$1$2')
     .replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+function assetMatchesQuery(asset, terms) {
+  const text = [asset.code, asset.name, asset.address, asset.neighborhood,
+    asset.type === 'predio_prefeitura' ? asset.notes : ''].join(' ');
+  const searchable = normalizeRoadQuery(text);
+  return terms.every((term) => searchable.includes(term));
+}
+
 function renderMapAssets() {
   const view = $('#map-view').value;
   const showAssets = mapAssetViews.has(view);
   const roadsOnly = mapRoadViews.has(view);
+  const buildingsOnly = view === 'buildings';
   const query = normalizeRoadQuery(mapRoadQuery);
   const terms = query.split(' ');
   const assets = showAssets ? LiveMap.groupAssets(state.assets) : [];
   const rows = assets.filter(({ asset }) => {
+    if (buildingsOnly) return asset.type === 'predio_prefeitura' && assetMatchesQuery(asset, terms);
     if (!roadsOnly) return true;
     if (asset.type !== 'poste') return false;
     const reference = LiveMap.isStreetReference(asset);
     if ((view === 'counted' && reference) || (view === 'survey' && !reference)) return false;
-    if (!query) return true;
-    const fields = [asset.name, asset.address, asset.neighborhood, asset.code].map(normalizeRoadQuery);
-    return terms.every((term) => fields.some((field) => field.includes(term)));
+    return assetMatchesQuery(asset, terms);
   });
   const mapped = rows.filter(({ asset }) => LiveMap.validPoint(asset.lat, asset.lng));
-  $('#map-road-results').classList.toggle('hidden', !roadsOnly);
+  $('#map-query-label').textContent = buildingsOnly ? 'Prédio, endereço ou bairro' : 'Rua, estrada ou localidade';
+  $('#map-road-query').placeholder = buildingsOnly ? 'Ex.: Secretaria de Educação' : 'Ex.: BR-377';
+  $('#map-road-results').classList.toggle('hidden', !roadsOnly && !buildingsOnly);
   const google = $('#map-road-google');
   google.href = LiveMap.googleSearch(mapRoadQuery ? `${mapRoadQuery}, Quaraí, RS` : 'Quaraí, RS');
-  google.classList.toggle('hidden', !mapRoadQuery);
+  google.classList.toggle('hidden', !mapRoadQuery || (buildingsOnly && mapped.length > 0));
   $('#map-road-add').classList.toggle('hidden', !isManager() || !query || rows.length > 0 || view !== 'roads');
-  if (roadsOnly) {
-    const total = mapped.length === 1 ? '1 via no mapa' : `${mapped.length} vias no mapa`;
+  if (roadsOnly || buildingsOnly) {
+    const subject = buildingsOnly ? ['prédio', 'prédios'] : ['via', 'vias'];
+    const total = `${mapped.length} ${subject[mapped.length === 1 ? 0 : 1]} no mapa`;
     const missing = rows.length - mapped.length;
     const status = $('#map-road-status');
     const message = rows.length
-      ? [total, missing ? `${missing} sem coordenadas` : ''].filter(Boolean).join(' · ')
-      : 'Nenhuma via encontrada com este filtro.';
+      ? [total, missing ? `${missing} sem coordenadas${buildingsOnly ? '. Consulte em Mapeamento.' : ''}` : ''].filter(Boolean).join(' · ')
+      : buildingsOnly ? 'Nenhum prédio encontrado com este filtro.' : 'Nenhuma via encontrada com este filtro.';
     if (status.textContent !== message) status.textContent = message;
   }
   $$('[data-map-asset-legend]').forEach((label) => {
     const category = label.dataset.mapAssetLegend;
-    const visible = showAssets && (!roadsOnly || (category !== 'other' && (view === 'roads' || category === view)));
+    const visible = showAssets && (view !== 'buildings' || category === 'other') &&
+      (!roadsOnly || (category !== 'other' && (view === 'roads' || category === view)));
     label.classList.toggle('hidden', !visible);
   });
   LiveMap.renderAssets(state.assets, mapped);
@@ -540,30 +551,38 @@ function matchesText(query, ...values) {
 }
 
 function renderAssets() {
-  const query = foldSearchText($('#asset-search').value.trim());
+  const query = normalizeRoadQuery($('#asset-search').value);
+  const terms = query.split(' ');
   const type = $('#asset-type-filter').value;
   const status = $('#asset-status-filter').value;
   const labels = { ativo: 'Ativo', defeito: 'Com defeito', manutencao: 'Em manutenção' };
   const grouped = LiveMap.groupAssets(state.assets).map(({ asset }) => asset);
-  const rows = grouped.filter((a) => (!type || type === (LiveMap.isStreetReference(a) ? 'street-reference' : a.type)) && (!status || a.status === status) &&
-    matchesText(query, a.code, a.name, a.address, a.neighborhood));
+  const rows = grouped.filter((a) => {
+    if (type && type !== (LiveMap.isStreetReference(a) ? 'street-reference' : a.type)) return false;
+    if (status && a.status !== status) return false;
+    return !query || assetMatchesQuery(a, terms);
+  });
   $('#asset-count').textContent = `${rows.length} de ${grouped.length} registros`;
   $('#asset-filters-reset').classList.toggle('hidden', !(query || type || status));
   $('#assets-list').innerHTML = rows.map((a) => {
     const reference = LiveMap.isStreetReference(a);
     const typeText = reference ? 'Rua de referência' : a.type === 'poste' ? 'Rua de iluminação' : typeLabel(a.type);
-    const coordinates = a.lat != null && a.lng != null && a.lat !== '' && a.lng !== '' &&
-      Math.abs(Number(a.lat)) <= 90 && Math.abs(Number(a.lng)) <= 180;
+    const coordinates = LiveMap.validPoint(a.lat, a.lng);
+    const building = a.type === 'predio_prefeitura';
+    const source = typeof a.source_url === 'string' && a.source_url.startsWith('https://') ? a.source_url : '';
+    const addressSearch = building && a.address ? LiveMap.googleSearch(`${a.name}, ${a.address}, Quaraí, RS`) : '';
     return `<article class="card workspace-card">
       <div class="workspace-card-status"><span class="badge badge-type">${typeText}</span><span class="status-pill ${reference || a.status === 'defeito' ? 'workspace-alert' : a.status === 'manutencao' ? 'badge-em_andamento' : 'status-active'}">${reference ? 'A conferir' : esc(labels[a.status] || a.status || 'Sem situação')}</span></div>
       <h3 class="card-title">${esc(a.name || a.code || 'Ponto sem nome')}</h3>
       ${a.type === 'poste' && !reference ? `<p class="workspace-meta">${esc(a.pole_count)} postes na rua</p>` : ''}
       <p class="workspace-meta">${esc([a.code, a.address !== a.name && a.address, a.neighborhood].filter(Boolean).join(' · ') || 'Sem endereço')}</p>
-      ${coordinates || a.notes ? `<details class="workspace-details"><summary>Dados do ponto</summary>
-        ${coordinates ? `<p>GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>` : ''}
-        ${a.notes ? `<p>${esc(a.notes)}</p>` : ''}</details>` : ''}
+      ${coordinates || a.notes || source || building ? `<details class="workspace-details"><summary>Dados do ponto</summary>
+        ${coordinates ? `<p>GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>` : building ? '<p>Coordenadas a confirmar.</p>' : ''}
+        ${a.notes ? `<p>${esc(a.notes)}</p>` : ''}
+        ${source ? `<p><a class="btn btn-ghost btn-sm" href="${esc(source)}" target="_blank" rel="noopener noreferrer">Fonte do cadastro</a></p>` : ''}</details>` : ''}
       ${a.id ? `<div class="card-actions">
         ${coordinates ? `<button type="button" class="btn btn-ghost btn-sm" onclick="locateMappedAsset(${a.id})">Ver no mapa</button>` : ''}
+        ${!coordinates && addressSearch ? `<a class="btn btn-ghost btn-sm" href="${esc(addressSearch)}" target="_blank" rel="noopener noreferrer">Buscar no Google Maps</a>` : ''}
         ${isManager() ? `<button type="button" class="btn btn-sm btn-edit" data-dialog-origin="asset-${a.id}" onclick="openAssetEdit(${a.id}, this)">${editIcon} Editar</button>` : ''}
       </div>` : ''}
     </article>`;
@@ -951,10 +970,14 @@ async function returnOriginDialog(dialog, message, type = 'success') {
 
 function updateAssetPoleCount() {
   const street = $('#asset-type').value === 'poste';
+  const building = $('#asset-type').value === 'predio_prefeitura';
   $('#asset-name-label').textContent = street ? 'Nome da rua ou estrada' : 'Nome ou referência';
   $('#asset-name').placeholder = street ? 'Ex.: Rua General Canabarro' : 'Ex.: Escola municipal';
   $('#asset-pole-count').disabled = !street;
   $('#asset-pole-count-field').classList.toggle('hidden', !street);
+  $('#asset-lat').required = !building;
+  $('#asset-lng').required = !building;
+  $('#asset-coordinate-help').classList.toggle('hidden', !building);
 }
 
 function openAssetModal(lat, lng, asset = null, trigger) {
@@ -1706,11 +1729,14 @@ async function showMap({ requested = false } = {}) {
 
 $('#map-load').addEventListener('click', () => showMap({ requested: true }));
 $('#map-device-location').addEventListener('click', () => locateMap({ manual: true }));
+let previousMapView = $('#map-view').value;
 $('#map-view').addEventListener('change', () => {
-  if (!mapRoadViews.has($('#map-view').value)) {
+  const view = $('#map-view').value;
+  if (!mapRoadViews.has(view) || !mapRoadViews.has(previousMapView)) {
     mapRoadQuery = '';
     $('#map-road-query').value = '';
   }
+  previousMapView = view;
   const assets = renderMapAssets();
   renderMapTickets();
   renderLiveMap();
@@ -1726,8 +1752,9 @@ $('#map-road-search').addEventListener('submit', async (event) => {
   event.preventDefault();
   const query = $('#map-road-query').value.trim();
   mapRoadQuery = query;
-  if (!mapRoadViews.has($('#map-view').value)) $('#map-view').value = 'roads';
+  if (!mapRoadViews.has($('#map-view').value) && $('#map-view').value !== 'buildings') $('#map-view').value = 'roads';
   const view = $('#map-view').value;
+  previousMapView = view;
   renderMapTickets();
   renderLiveMap();
   const rows = renderMapAssets();
@@ -2039,6 +2066,14 @@ $$('.coordinate-control input').forEach((input) => {
 
 $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[type="submit"]', async (e) => {
   const dialog = originDialog;
+  const lat = $('#asset-lat').value ? $('#asset-lat').valueAsNumber : null;
+  const lng = $('#asset-lng').value ? $('#asset-lng').valueAsNumber : null;
+  if ((lat === null) !== (lng === null)) {
+    $('#asset-error').textContent = 'Preencha a latitude e a longitude ou deixe os dois campos vazios.';
+    $('#asset-error').classList.remove('hidden');
+    $(lat === null ? '#asset-lat' : '#asset-lng').focus();
+    return;
+  }
   const editingCid = $('#asset-edit-cid').value;
   const editingId = $('#asset-edit-id').value;
   const editing = Boolean(editingId || editingCid);
@@ -2053,8 +2088,8 @@ $('#form-asset').addEventListener('submit', guardSubmit('form-asset', 'button[ty
     name: $('#asset-name').value.trim(),
     address: $('#asset-address').value.trim(),
     neighborhood: $('#asset-neighborhood').value.trim(),
-    lat: Number($('#asset-lat').value),
-    lng: Number($('#asset-lng').value),
+    lat,
+    lng,
     status: $('#asset-status').value,
     pole_count: $('#asset-type').value === 'poste' && $('#asset-pole-count').value !== ''
       ? $('#asset-pole-count').valueAsNumber : null,

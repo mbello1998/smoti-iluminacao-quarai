@@ -752,6 +752,7 @@ input[type="file"] { padding: 8px 10px; font-size: 0.86rem; color: var(--muted);
 .workspace-details summary:hover { background: var(--accent-soft); }
 .workspace-details summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .workspace-details p { margin: 0 4px 8px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+#assets-list a.btn { min-height: 44px; text-decoration: none; white-space: normal; }
 .report-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 470px), 1fr)); align-items: start; gap: 10px; }
 .card.report-record { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; min-width: 0; padding: 12px 12px 4px; overflow-wrap: anywhere; }
 .report-identity { display: grid; gap: 5px; min-width: 0; }
