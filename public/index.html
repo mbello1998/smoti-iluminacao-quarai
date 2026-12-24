@@ -84,6 +84,7 @@
       <button class="tab active" id="aba-mapa" data-tab="mapa" role="tab" aria-controls="tab-mapa" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20l-6-3V4l6 3 6-3 6 3v13l-6-3-6 3z"/><path d="M9 7v13M15 4v13"/></svg><span class="tab-label">Mapa</span></button>
       <button class="tab" id="aba-chamados" data-tab="chamados" role="tab" aria-controls="tab-chamados" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg><span class="tab-label">Chamados</span></button>
       <button class="tab" id="aba-predios" data-tab="predios" role="tab" aria-controls="tab-predios" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-4h6v4"/><path d="M9 10h1m4 0h1m-6 3h1m4 0h1"/></svg><span class="tab-label">Prédios</span></button>
+      <button class="tab" id="aba-sinaleiras" data-tab="sinaleiras" role="tab" aria-controls="tab-sinaleiras" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="17" r="1.5"/></svg><span class="tab-label">Sinaleiras</span></button>
       <button class="tab" id="aba-ativos" data-tab="ativos" role="tab" aria-controls="tab-ativos" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span class="tab-label">Mapeamento</span></button>
       <button class="tab" id="aba-expansao" data-tab="expansao" role="tab" aria-controls="tab-expansao" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6m-5 4h4m-2-20a6 6 0 0 0-3 11.2V16h6v-2.8A6 6 0 0 0 12 2z"/></svg><span class="tab-label">Ampliação LED</span></button>
       <button class="tab manager-only" id="aba-relatorio" data-tab="relatorio" role="tab" aria-controls="tab-relatorio" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg><span class="tab-label">Relatório</span></button>
@@ -219,6 +220,28 @@
         <div id="building-tickets-list" class="cards-grid"></div>
       </section>
 
+      <!-- TAB: SINALEIRAS -->
+      <section id="tab-sinaleiras" class="tab-panel" role="tabpanel" aria-labelledby="aba-sinaleiras">
+        <div class="panel-header workspace-heading">
+          <h2>Sinaleiras · Quaraí/RS</h2>
+          <button type="button" id="btn-new-signal-ticket" class="btn btn-primary btn-sm manager-only" data-dialog-origin="novo-chamado-sinaleira">+ Novo chamado</button>
+        </div>
+        <div class="panel-header">
+          <div class="filter-pills" data-ticket-scope="signals">
+            <button type="button" class="pill active" data-filter="todos" aria-pressed="true">Todos</button>
+            <button type="button" class="pill" data-filter="aberto" aria-pressed="false">Abertos</button>
+            <button type="button" class="pill" data-filter="em_andamento" aria-pressed="false">Em Andamento</button>
+            <button type="button" class="pill" data-filter="concluido" aria-pressed="false">Concluídos</button>
+            <button type="button" class="pill" data-filter="rework" aria-pressed="false">Retrabalho</button>
+          </div>
+        </div>
+        <div id="signal-tickets-list" class="cards-grid"></div>
+        <div class="panel-header workspace-heading" style="margin-top: 24px;">
+          <h3>Sinaleiras mapeadas na cidade</h3>
+        </div>
+        <div id="signals-assets-list" class="cards-grid"></div>
+      </section>
+
       <!-- TAB: MAPEAMENTO -->
       <section id="tab-ativos" class="tab-panel" role="tabpanel" aria-labelledby="aba-ativos">
         <div class="panel-header workspace-heading">
@@ -227,7 +250,7 @@
         </div>
         <div class="workspace-filters">
           <div class="field-block workspace-query"><label for="asset-search">Buscar ponto</label><input type="search" id="asset-search" placeholder="Nome, endereço ou bairro" /></div>
-          <div class="field-block"><label for="asset-type-filter">Tipo</label><select id="asset-type-filter"><option value="">Todos</option><option value="poste">Postes</option><option value="predio_prefeitura">Prédios</option><option value="casa_populacao">Casas populares</option><option value="street-reference">Vias de referência</option></select></div>
+          <div class="field-block"><label for="asset-type-filter">Tipo</label><select id="asset-type-filter"><option value="">Todos</option><option value="poste">Postes</option><option value="predio_prefeitura">Prédios da Prefeitura</option><option value="sinaleira">Sinaleiras</option><option value="casa_populacao">Casas populares</option><option value="street-reference">Vias de referência</option></select></div>
           <div class="field-block"><label for="asset-status-filter">Situação</label><select id="asset-status-filter"><option value="">Todas</option><option value="ativo">Ativo</option><option value="defeito">Com defeito</option><option value="manutencao">Em manutenção</option></select></div>
         </div>
         <div class="workspace-results"><p class="workspace-count" id="asset-count" role="status"></p><button type="button" class="btn btn-ghost btn-sm hidden" id="asset-filters-reset">Limpar filtros</button></div>
@@ -298,6 +321,15 @@
             <input type="search" id="catalog-search" placeholder="Nome ou unidade" />
           </div>
           <div class="field-block">
+            <label for="catalog-category">Serviço</label>
+            <select id="catalog-category">
+              <option value="">Todos</option>
+              <option value="iluminacao">Iluminação Pública</option>
+              <option value="eletricista">Serviços de Eletricista</option>
+              <option value="sinaleira">Sinaleiras</option>
+            </select>
+          </div>
+          <div class="field-block">
             <label for="catalog-status">Situação</label>
             <select id="catalog-status">
               <option value="">Todas</option>
@@ -340,6 +372,7 @@
           <select id="asset-type" required>
             <option value="poste">Rua de iluminação pública</option>
             <option value="predio_prefeitura">Prédio da Prefeitura</option>
+            <option value="sinaleira">Sinaleira</option>
             <option value="casa_populacao">Casa da População</option>
           </select>
         </label>
@@ -684,6 +717,14 @@
           <label>
             <span>Unidade (opcional)</span>
             <input type="text" id="material-unit" placeholder="Ex: un, m, kg" />
+          </label>
+          <label>
+            <span>Tipo de serviço</span>
+            <select id="material-category">
+              <option value="iluminacao">Iluminação Pública</option>
+              <option value="eletricista">Serviços de Eletricista (Prédios)</option>
+              <option value="sinaleira">Sinaleiras</option>
+            </select>
           </label>
           <label>
             <span>Estoque atual (deixe em branco p/ não controlar)</span>

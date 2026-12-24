@@ -18,34 +18,46 @@ const LEGACY_MUNICIPAL_BUILDINGS = {
 const INITIAL_STOCK_UNLISTED = 1;
 // Saldos de partida para conferência e ajuste no depósito.
 const DEFAULT_MATERIALS = [
-  ['Reator 250W', 'un', 12],
-  ['Reator 400W', 'un', 8],
-  ['Lâmpada Vapor Metálico 250W', 'un', 16],
-  ['Lâmpada Vapor Metálico 400W', 'un', 10],
-  ['Lâmpada LED 50W', 'un', 30],
-  ['Lâmpada LED 100W', 'un', 24],
-  ['Refletor LED 100W', 'un', 16],
-  ['Refletor LED 200W', 'un', 12],
-  ['Refletor LED 400W', 'un', 6],
-  ['Relé Fotoelétrico', 'un', 60],
-  ['Base para Relé', 'un', 50],
-  ['Luminária Pública LED 50W', 'un', 30],
-  ['Luminária Pública LED 80W', 'un', 24],
-  ['Luminária Pública LED 100W', 'un', 24],
-  ['Luminária Pública LED 150W', 'un', 16],
-  ['Luminária Pública LED 200W', 'un', 10],
-  ['Driver LED 50W', 'un', 12],
-  ['Driver LED 100W', 'un', 12],
-  ['Driver LED 150W', 'un', 8],
-  ['DPS para Luminária LED 10 kV', 'un', 30],
-  ['Soquete E27', 'un', 24],
-  ['Soquete E40 de Porcelana', 'un', 18],
-  ['Braço para Luminária 1 m', 'un', 20],
-  ['Braço para Luminária 2 m', 'un', 16],
-  ['Braço para Luminária 3 m', 'un', 10],
-  ['Ramal', 'un', 20],
-  ['Conector Perfurante', 'un', 80],
-  ['Cabo / Fio', 'm', 150],
+  ['Reator 250W', 'un', 12, 'iluminacao'],
+  ['Reator 400W', 'un', 8, 'iluminacao'],
+  ['Lâmpada Vapor Metálico 250W', 'un', 16, 'iluminacao'],
+  ['Lâmpada Vapor Metálico 400W', 'un', 10, 'iluminacao'],
+  ['Lâmpada LED 50W', 'un', 30, 'iluminacao'],
+  ['Lâmpada LED 100W', 'un', 24, 'iluminacao'],
+  ['Refletor LED 100W', 'un', 16, 'iluminacao'],
+  ['Refletor LED 200W', 'un', 12, 'iluminacao'],
+  ['Refletor LED 400W', 'un', 6, 'iluminacao'],
+  ['Relé Fotoelétrico', 'un', 60, 'iluminacao'],
+  ['Base para Relé', 'un', 50, 'iluminacao'],
+  ['Luminária Pública LED 50W', 'un', 30, 'iluminacao'],
+  ['Luminária Pública LED 80W', 'un', 24, 'iluminacao'],
+  ['Luminária Pública LED 100W', 'un', 24, 'iluminacao'],
+  ['Luminária Pública LED 150W', 'un', 16, 'iluminacao'],
+  ['Luminária Pública LED 200W', 'un', 10, 'iluminacao'],
+  ['Driver LED 50W', 'un', 12, 'iluminacao'],
+  ['Driver LED 100W', 'un', 12, 'iluminacao'],
+  ['Driver LED 150W', 'un', 8, 'iluminacao'],
+  ['DPS para Luminária LED 10 kV', 'un', 30, 'iluminacao'],
+  ['Soquete E27', 'un', 24, 'iluminacao'],
+  ['Soquete E40 de Porcelana', 'un', 18, 'iluminacao'],
+  ['Braço para Luminária 1 m', 'un', 20, 'iluminacao'],
+  ['Braço para Luminária 2 m', 'un', 16, 'iluminacao'],
+  ['Braço para Luminária 3 m', 'un', 10, 'iluminacao'],
+  ['Ramal', 'un', 20, 'iluminacao'],
+  ['Conector Perfurante', 'un', 80, 'iluminacao'],
+  ['Cabo / Fio', 'm', 150, 'iluminacao'],
+  ['Disjuntor Monofásico 20A', 'un', 20, 'eletricista'],
+  ['Disjuntor Bipolar 32A', 'un', 12, 'eletricista'],
+  ['Tomada 10A/20A', 'un', 30, 'eletricista'],
+  ['Interruptor Simples/Paralelo', 'un', 25, 'eletricista'],
+  ['Lâmpada Tubular LED 18W', 'un', 40, 'eletricista'],
+  ['Fita Isolante', 'un', 30, 'eletricista'],
+  ['Módulo LED Semafórico Vermelho', 'un', 8, 'sinaleira'],
+  ['Módulo LED Semafórico Amarelo', 'un', 8, 'sinaleira'],
+  ['Módulo LED Semafórico Verde', 'un', 8, 'sinaleira'],
+  ['Controlador Semafórico', 'un', 4, 'sinaleira'],
+  ['Botoeira de Pedestre', 'un', 6, 'sinaleira'],
+  ['Cabo PP 4x1,5mm', 'm', 100, 'sinaleira'],
   ['Cabo Multiplexado 2 × 16 mm²', 'm', 200],
   ['Cabo Multiplexado 3 × 35 + 35 mm²', 'm', 150],
   ['Cabo de Cobre Flexível 1,5 mm²', 'm', 200],
@@ -72,7 +84,7 @@ const DEFAULT_MATERIALS = [
   ['Caixa de Passagem IP65', 'un', 16],
   ['Disjuntor Unipolar 16 A', 'un', 18],
   ['Fusível Cartucho 10 A', 'un', 24]
-].map(([name, unit, stock_quantity]) => ({ name, unit, stock_quantity }));
+].map(([name, unit, stock_quantity, category = 'iluminacao']) => ({ name, unit, stock_quantity, category }));
 
 async function initialAccounts() {
   const password = process.env.SMOTI_BOOTSTRAP_PASSWORD;
@@ -223,7 +235,7 @@ async function initDb() {
       CREATE TABLE IF NOT EXISTS assets (
         id SERIAL PRIMARY KEY,
         client_id TEXT UNIQUE,
-        type TEXT NOT NULL CHECK (type IN ('poste', 'predio_prefeitura', 'casa_populacao')),
+        type TEXT NOT NULL CHECK (type IN ('poste', 'predio_prefeitura', 'casa_populacao', 'sinaleira')),
         code TEXT NOT NULL,
         name TEXT NOT NULL,
         address TEXT DEFAULT '',
@@ -286,6 +298,7 @@ async function initDb() {
         created_at TIMESTAMPTZ DEFAULT NOW()
       );
       ALTER TABLE materials ADD COLUMN IF NOT EXISTS stock_quantity NUMERIC;
+      ALTER TABLE materials ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'iluminacao';
       CREATE TABLE IF NOT EXISTS expansion (
         id SERIAL PRIMARY KEY,
         street TEXT NOT NULL,
@@ -1023,13 +1036,14 @@ async function listMaterials() {
   return [...db.materials].sort((a, b) => (a.active === b.active ? a.name.localeCompare(b.name) : a.active ? -1 : 1));
 }
 
-async function createMaterial({ name, unit, stock_quantity }) {
+async function createMaterial({ name, unit, stock_quantity, category }) {
   const stock = stock_quantity === undefined || stock_quantity === null || stock_quantity === '' ? null : Number(stock_quantity);
+  const cat = ['iluminacao', 'eletricista', 'sinaleira'].includes(category) ? category : 'iluminacao';
   if (USE_PG) {
     const { rows } = await pool.query(
-      `INSERT INTO materials (name, unit, stock_quantity) VALUES ($1,$2,$3)
-       ON CONFLICT (name) DO UPDATE SET active = TRUE RETURNING *`,
-      [name, unit || '', stock]
+      `INSERT INTO materials (name, unit, stock_quantity, category) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (name) DO UPDATE SET active = TRUE, category = EXCLUDED.category RETURNING *`,
+      [name, unit || '', stock, cat]
     );
     return rows[0];
   }
@@ -1039,8 +1053,9 @@ async function createMaterial({ name, unit, stock_quantity }) {
     item.active = true;
     if (unit !== undefined) item.unit = unit;
     if (stock !== null) item.stock_quantity = stock;
+    if (category !== undefined) item.category = cat;
   } else {
-    item = { id: db.seq.materials++, name, unit: unit || '', active: true, stock_quantity: stock, created_at: new Date().toISOString() };
+    item = { id: db.seq.materials++, name, unit: unit || '', active: true, stock_quantity: stock, category: cat, created_at: new Date().toISOString() };
     db.materials.push(item);
   }
   saveLocalDb(db);
@@ -1054,6 +1069,7 @@ async function updateMaterial(id, data) {
     let i = 1;
     if (data.name !== undefined) { sets.push(`name = $${i++}`); vals.push(data.name); }
     if (data.unit !== undefined) { sets.push(`unit = $${i++}`); vals.push(data.unit); }
+    if (data.category !== undefined) { sets.push(`category = $${i++}`); vals.push(data.category); }
     if (data.active !== undefined) { sets.push(`active = $${i++}`); vals.push(Boolean(data.active)); }
     if (data.stock_quantity !== undefined) {
       sets.push(`stock_quantity = $${i++}`);

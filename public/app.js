@@ -131,6 +131,7 @@ function roleLabel(role) {
 function typeLabel(type) {
   if (type === 'poste') return 'Poste';
   if (type === 'predio_prefeitura') return 'Prédio Pref.';
+  if (type === 'sinaleira') return 'Sinaleira';
   return 'Casa Pop.';
 }
 
@@ -479,6 +480,42 @@ function isBuildingTicket(ticket) {
   return state.assets.some((asset) => String(asset.id) === String(ticket.asset_id) && asset.type === 'predio_prefeitura');
 }
 
+function isSignalTicket(ticket) {
+  if (!ticket) return false;
+  if (ticket.asset_type === 'sinaleira') return true;
+  if (!ticket.asset_id) return false;
+  return state.assets.some((asset) => String(asset.id) === String(ticket.asset_id) && asset.type === 'sinaleira');
+}
+
+function renderSignalTickets() {
+  const filter = state.signalFilter || 'todos';
+  const filtered = state.tickets.filter((t) => isSignalTicket(t) && ticketMatchesFilter(t, filter));
+  renderTicketList($('#signal-tickets-list'), filtered, 'Nenhum chamado de sinaleira encontrado.');
+
+  const signalsContainer = $('#signals-assets-list');
+  if (!signalsContainer) return;
+  const signals = state.assets.filter((a) => a.type === 'sinaleira');
+  if (!signals.length) {
+    signalsContainer.innerHTML = '<p class="card-meta">Nenhuma sinaleira mapeada ainda. Cadastre em Mapeamento.</p>';
+    return;
+  }
+  signalsContainer.innerHTML = signals.map((a) => {
+    const coordinates = LiveMap.validPoint(a.lat, a.lng);
+    return `
+      <article class="card">
+        <div class="card-top">
+          <div>
+            <h3 class="card-title">${esc(a.name || a.code || 'Sinaleira')}</h3>
+            ${a.address || a.neighborhood ? `<p class="card-meta">${esc([a.address, a.neighborhood].filter(Boolean).join(' · '))}</p>` : ''}
+          </div>
+          <span class="badge badge-${esc(a.status || 'ativo')}">${statusLabel(a.status || 'ativo')}</span>
+        </div>
+        ${coordinates ? `<p class="card-meta">GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}</p>` : '<p class="card-meta">Coordenadas a confirmar.</p>'}
+      </article>
+    `;
+  }).join('');
+}
+
 function renderTickets() {
   const filtered = state.tickets.filter((t) => ticketMatchesFilter(t, state.filter));
   renderTicketList($('#tickets-list'), filtered, 'Nenhum chamado encontrado.');
@@ -657,14 +694,17 @@ function catalogStockState(quantity) {
 
 function renderMateriais() {
   const query = foldSearchText($('#catalog-search').value.trim());
+  const categoryFilter = $('#catalog-category')?.value || '';
   const status = $('#catalog-status').value;
   const stock = $('#catalog-stock').value;
   const materials = state.materials.map((item) => ({
     item,
+    category: item.category || 'iluminacao',
     active: item.active !== false,
     availability: catalogStockState(item.stock_quantity)
   }));
-  const filtered = materials.filter(({ item, active, availability }) => (
+  const filtered = materials.filter(({ item, category, active, availability }) => (
+    (!categoryFilter || category === categoryFilter) &&
     (!status || active === (status === 'active')) &&
     (!stock || stock === availability) &&
     (!query || foldSearchText(`${item.name} ${item.unit || ''}`).includes(query))
@@ -675,14 +715,20 @@ function renderMateriais() {
   $('#catalog-out').textContent = materials.filter(({ availability }) => availability === 'out').length;
   const count = filtered.length;
   $('#catalog-count').textContent = `${count} ${count === 1 ? 'material exibido' : 'materiais exibidos'}`;
-  $('#catalog-reset').classList.toggle('hidden', !(query || status || stock));
+  $('#catalog-reset').classList.toggle('hidden', !(query || categoryFilter || status || stock));
   const empty = $('#catalog-empty');
   empty.classList.toggle('hidden', count > 0);
   empty.textContent = materials.length
     ? 'Nenhum material corresponde à busca e aos filtros.'
     : 'Nenhum material cadastrado. Use “Novo material” para adicionar o primeiro item.';
 
-  $('#materiais-list').innerHTML = filtered.map(({ item: m, active, availability }) => {
+  const categories = [
+    { key: 'iluminacao', label: 'Iluminação Pública' },
+    { key: 'eletricista', label: 'Serviços de Eletricista (Prédios)' },
+    { key: 'sinaleira', label: 'Sinaleiras' }
+  ];
+
+  const renderCard = ({ item: m, active, availability }) => {
     const quantity = Number(m.stock_quantity);
     const stockLabel = quantity < 0 ? 'Estoque negativo' : 'Sem estoque';
     const stockDisplay = availability === 'untracked'
@@ -704,7 +750,15 @@ function renderMateriais() {
           ${statusButton('materials', m)}
         </div>
       </article>`;
-  }).join('');
+  };
+
+  $('#materiais-list').innerHTML = categories
+    .map(({ key, label }) => {
+      const items = filtered.filter((entry) => entry.category === key);
+      if (!items.length) return '';
+      return `<div class="catalog-group" style="grid-column: 1 / -1;"><h3 class="card-title" style="margin: 12px 0 8px;">${label}</h3><div class="cards-grid">${items.map(renderCard).join('')}</div></div>`;
+    })
+    .join('');
 }
 
 function statusButton(resource, item) {
@@ -771,7 +825,7 @@ function renderAll() {
   if (focusedOrigin) (findDialogOrigin(focusedOrigin) || $('.tab.active'))?.focus({ preventScroll: true });
 }
 
-const panelRenderers = { chamados: renderTickets, predios: renderBuildingTickets, ativos: renderAssets, expansao: renderExpansion, relatorio: renderReport, equipe: renderTecnicos, materiais: renderMateriais };
+const panelRenderers = { chamados: renderTickets, predios: renderBuildingTickets, sinaleiras: renderSignalTickets, ativos: renderAssets, expansao: renderExpansion, relatorio: renderReport, equipe: renderTecnicos, materiais: renderMateriais };
 function renderActivePanel() {
   panelRenderers[$('.tab.active').dataset.tab]?.();
 }
@@ -1945,22 +1999,31 @@ tabs.addEventListener('keydown', (event) => {
 
 $$('.filter-pills').forEach((group) => {
   const pills = Array.from(group.querySelectorAll('.pill'));
-  const isBuildings = group.dataset.ticketScope === 'buildings';
+  const scope = group.dataset.ticketScope;
   pills.forEach((pill) => {
     pill.addEventListener('click', () => {
       pills.forEach((p) => {
         p.classList.toggle('active', p === pill);
         p.setAttribute('aria-pressed', String(p === pill));
       });
-      if (isBuildings) {
+      if (scope === 'buildings') {
         state.buildingFilter = pill.dataset.filter;
         renderBuildingTickets();
+      } else if (scope === 'signals') {
+        state.signalFilter = pill.dataset.filter;
+        renderSignalTickets();
       } else {
         state.filter = pill.dataset.filter;
         renderTickets();
       }
     });
   });
+});
+
+$('#btn-new-signal-ticket')?.addEventListener('click', () => {
+  $('#btn-new-ticket')?.click();
+  const firstSignal = state.assets.find((asset) => asset.type === 'sinaleira');
+  if (firstSignal && $('#ticket-asset')) $('#ticket-asset').value = String(firstSignal.id);
 });
 
 $('#btn-new-building-ticket')?.addEventListener('click', () => {
@@ -2484,6 +2547,7 @@ $('#form-status').addEventListener('submit', guardSubmit('form-status', 'button[
 
 $('#btn-new-material').addEventListener('click', (event) => openMaterialModal(null, event.currentTarget));
 $('#catalog-search').addEventListener('input', renderMateriais);
+$('#catalog-category')?.addEventListener('change', renderMateriais);
 $('#catalog-status').addEventListener('change', renderMateriais);
 $('#catalog-stock').addEventListener('change', renderMateriais);
 $('#catalog-reset').addEventListener('click', () => {
